@@ -390,7 +390,7 @@ export const BomQuoteView: React.FC = () => {
         </div>
 
         {/* Adjustable Commercial Parameters */}
-        <div className="bg-[color:var(--surface-solid)] border border-[color:var(--border-hairline)] rounded-[12px] p-4 grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+        <div className="bg-[color:var(--surface-solid)] border border-[color:var(--border-hairline)] rounded-[12px] p-4 grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
           <div>
             <label className="block text-[10px] uppercase text-[color:var(--text-muted)] mb-1">
               Retention (Days)
@@ -412,6 +412,25 @@ export const BomQuoteView: React.FC = () => {
               }
               className="w-full h-8 bg-[color:var(--surface-control)] border border-[color:var(--border-hairline)] rounded-[8px] px-2.5 font-mono-cad text-[color:var(--text-primary)]"
             />
+          </div>
+          <div>
+            <label className="block text-[10px] uppercase text-[color:var(--text-muted)] mb-1">
+              Duty Cycle
+            </label>
+            <select
+              aria-label="Recording Duty Cycle"
+              value={bomSettings.recordingHoursPerDay ?? 24}
+              onChange={(e) =>
+                setBomSettings({
+                  recordingHoursPerDay: sanitizeNumber(e.target.value, 1, 24, 24),
+                })
+              }
+              className="w-full h-8 bg-[color:var(--surface-control)] border border-[color:var(--border-hairline)] rounded-[8px] px-2 font-mono-cad text-[color:var(--text-primary)] cursor-pointer"
+            >
+              <option value={24}>24h Continuous</option>
+              <option value={16}>16h Business</option>
+              <option value={12}>12h Motion</option>
+            </select>
           </div>
           <div>
             <label className="block text-[10px] uppercase text-[color:var(--text-muted)] mb-1">
@@ -639,7 +658,8 @@ export const BomQuoteView: React.FC = () => {
                   const dori = calculateCameraDori(
                     cam,
                     bomSettings.retentionDays,
-                    bomSettings.fps
+                    bomSettings.fps,
+                    bomSettings.recordingHoursPerDay ?? 24
                   );
                   return (
                     <tr key={cam.id} className="hover:bg-[color:var(--surface-control-hover)]/60">

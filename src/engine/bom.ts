@@ -55,14 +55,17 @@ export function calculateProjectBom(
   // Require +20% PoE headroom per security engineering standard
   const poeBudgetWithHeadroomWatts = totalPoeWatts * 1.2;
 
+  const hoursPerDay = bomSettings.recordingHoursPerDay ?? 24;
   const totalBandwidthMbps = cameras.reduce(
     (acc, c) =>
-      acc + calculateCameraDori(c, bomSettings.retentionDays, bomSettings.fps).bandwidthMbps,
+      acc +
+      calculateCameraDori(c, bomSettings.retentionDays, bomSettings.fps, hoursPerDay).bandwidthMbps,
     0
   );
   const totalStorageTb = cameras.reduce(
     (acc, c) =>
-      acc + calculateCameraDori(c, bomSettings.retentionDays, bomSettings.fps).storage30DaysTb,
+      acc +
+      calculateCameraDori(c, bomSettings.retentionDays, bomSettings.fps, hoursPerDay).storage30DaysTb,
     0
   );
 

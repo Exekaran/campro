@@ -650,7 +650,8 @@ export async function exportProjectPdf(state: ProjectState): Promise<void> {
     const dori = calculateCameraDori(
       cam,
       state.bomSettings.retentionDays,
-      state.bomSettings.fps
+      state.bomSettings.fps,
+      state.bomSettings.recordingHoursPerDay ?? 24
     );
     doc.setTextColor(15, 23, 42);
     doc.text(`#${idx + 1} ${cam.label}`.slice(0, 17), schedCols[0] + 1.5, cursorY + 4);

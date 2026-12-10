@@ -4,6 +4,7 @@ import {
   BrickWall,
   Cable,
   Camera,
+  CheckCircle2,
   Copy,
   CopyCheck,
   Eye,
@@ -14,6 +15,8 @@ import {
   Radar,
   Route,
   Server,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
   X,
   Zap,
@@ -21,6 +24,7 @@ import {
 import { ScrubbableInput } from '@/components/ui/ScrubbableInput';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { CABLE_TYPES, CAMERAS, NVR_TIERS } from '@/data/cameras';
+import { computeSiteHealthAudit } from '@/engine/audit';
 import { computeSiteCoverageMetrics } from '@/engine/autoPlace';
 import {
   calculateCableOrderLengthM,
@@ -157,6 +161,7 @@ export const RightInspector: React.FC = () => {
   const nvrNodes = useProjectStore((s) => s.nvrNodes);
   const scale = useProjectStore((s) => s.scale);
   const bomSettings = useProjectStore((s) => s.bomSettings);
+  const setSelection = useProjectStore((s) => s.setSelection);
   const commitHistory = useProjectStore((s) => s.commitHistory);
   const updateCamera = useProjectStore((s) => s.updateCamera);
   const duplicateCamera = useProjectStore((s) => s.duplicateCamera);
@@ -189,7 +194,8 @@ export const RightInspector: React.FC = () => {
     const dori = calculateCameraDori(
       selectedCamera,
       bomSettings.retentionDays,
-      bomSettings.fps
+      bomSettings.fps,
+      bomSettings.recordingHoursPerDay ?? 24
     );
     const minFocal = Math.min(1.8, selectedCamera.focalMinMm);
     const maxFocal = Math.max(12, selectedCamera.focalMaxMm);
@@ -371,6 +377,79 @@ export const RightInspector: React.FC = () => {
           <section className="space-y-2.5 pt-2.5 border-t border-[color:var(--border-hairline)]">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--text-muted)]">
               Mounting & Aiming (Drag Label to Scrub)
+            </div>
+
+            <div className="grid grid-cols-2 gap-1">
+              {[
+                {
+                  id: 'anpr',
+                  label: 'Gate ANPR',
+                  tip: '3.6m mount, 14° tilt, tele zoom for number plates',
+                  height: 3.6,
+                  tilt: 14,
+                  focalMode: 'max' as const,
+                },
+                {
+                  id: 'counter',
+                  label: 'Counter ID',
+                  tip: '2.6m mount, 34° tilt for sharp face ID (250 PPM)',
+                  height: 2.6,
+                  tilt: 34,
+                  focalMode: 'mid' as const,
+                },
+                {
+                  id: 'wide',
+                  label: 'Wide Bay',
+                  tip: '4.4m high mount, 18° tilt, widest FOV',
+                  height: 4.4,
+                  tilt: 18,
+                  focalMode: 'min' as const,
+                },
+                {
+                  id: 'exit',
+                  label: 'Flip 180°',
+                  tip: 'Reverse camera azimuth direction by 180°',
+                  flip: true as const,
+                },
+              ].map((preset) => (
+                <Tooltip key={preset.id} label={preset.label} description={preset.tip} placement="top" className="w-full">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if ('flip' in preset && preset.flip) {
+                        updateCamera(
+                          selectedCamera.id,
+                          { rotationDeg: (selectedCamera.rotationDeg + 180) % 360 },
+                          true
+                        );
+                        pushToast('Rotated camera 180°.', 'info');
+                        return;
+                      }
+                      const targetFocal =
+                        preset.focalMode === 'max'
+                          ? selectedCamera.focalMaxMm
+                          : preset.focalMode === 'min'
+                          ? selectedCamera.focalMinMm
+                          : Number(
+                              ((selectedCamera.focalMinMm + selectedCamera.focalMaxMm) / 2).toFixed(1)
+                            );
+                      updateCamera(
+                        selectedCamera.id,
+                        {
+                          mountingHeightM: preset.height,
+                          tiltDeg: preset.tilt,
+                          focalLengthMm: targetFocal,
+                        },
+                        true
+                      );
+                      pushToast(`Applied ${preset.label} optics preset.`, 'success');
+                    }}
+                    className="w-full h-6 px-1.5 rounded-[6px] bg-[color:var(--surface-control)] hover:bg-[color:var(--surface-control-hover)] border border-[color:var(--border-hairline)] text-[10px] font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--accent-primary)] cursor-pointer glass-spring"
+                  >
+                    {preset.label}
+                  </button>
+                </Tooltip>
+              ))}
             </div>
 
             <ScrubbableInput
@@ -1069,13 +1148,26 @@ export const RightInspector: React.FC = () => {
   }, 0);
   const totalStorageTb = cameras.reduce(
     (acc, c) =>
-      acc + calculateCameraDori(c, bomSettings.retentionDays, bomSettings.fps).storage30DaysTb,
+      acc +
+      calculateCameraDori(
+        c,
+        bomSettings.retentionDays,
+        bomSettings.fps,
+        bomSettings.recordingHoursPerDay ?? 24
+      ).storage30DaysTb,
     0
   );
   const recommendedNvr =
     NVR_TIERS.find((n) => n.channels >= Math.max(4, cameras.length)) ??
     NVR_TIERS[NVR_TIERS.length - 1];
   const coverage = computeSiteCoverageMetrics(walls, cameras, floorPlan, scale.pixelsPerMeter);
+  const healthAudit = computeSiteHealthAudit({
+    cameras,
+    cableRoutes,
+    pixelsPerMeter: scale.pixelsPerMeter,
+    cableSlackPercent: bomSettings.cableSlackPercent,
+    coveredPct: coverage.coveredPct,
+  });
   const coverageColor =
     coverage.coveredPct >= 85
       ? '#30D158'
@@ -1215,6 +1307,74 @@ export const RightInspector: React.FC = () => {
             <span>Auto-Route Unlinked Cables</span>
           </button>
         </Tooltip>
+      </div>
+
+      {/* Live Engineering Design Audit */}
+      <div className="bg-[color:var(--surface-control)] border border-[color:var(--border-hairline)] rounded-[8px] p-2.5 space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="flex items-center gap-1.5 font-semibold text-[color:var(--text-primary)]">
+            {healthAudit.criticalCount > 0 || healthAudit.warningCount > 0 ? (
+              <ShieldAlert className="w-3.5 h-3.5 text-[#FF9F0A]" />
+            ) : (
+              <ShieldCheck className="w-3.5 h-3.5 text-[#30D158]" />
+            )}
+            Design Health Audit
+          </span>
+          <span
+            className={`font-mono-cad text-[11px] font-bold ${
+              healthAudit.scorePct >= 90
+                ? 'text-[#30D158]'
+                : healthAudit.scorePct >= 70
+                ? 'text-[#FF9F0A]'
+                : 'text-[#FF375F]'
+            }`}
+          >
+            {healthAudit.scorePct}/100
+          </span>
+        </div>
+
+        {healthAudit.findings.length === 0 ? (
+          <div className="flex items-center gap-1.5 text-[11px] text-[#30D158]">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span>All optics, coverage &amp; IEEE PoE checks pass.</span>
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {healthAudit.findings.slice(0, 4).map((f) => {
+              const sevColor =
+                f.severity === 'critical'
+                  ? 'border-[#FF375F]/40 bg-[#FF375F]/10 text-[#FF375F]'
+                  : f.severity === 'warning'
+                  ? 'border-[#FF9F0A]/35 bg-[#FF9F0A]/10 text-[#FF9F0A]'
+                  : 'border-[color:var(--accent-ai)]/30 bg-[color:var(--accent-ai)]/10 text-[color:var(--accent-ai)]';
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    if (f.fixAction === 'auto-route') {
+                      const res = autoRouteCablesToNvr();
+                      pushToast(
+                        res.addedCount > 0
+                          ? `Auto-routed ${res.addedCount} missing cable run(s).`
+                          : 'All cameras wired.',
+                        'success'
+                      );
+                    } else if (f.target) {
+                      setSelection(f.target);
+                    }
+                  }}
+                  className={`w-full text-left rounded-[6px] border p-2 transition-opacity hover:opacity-90 cursor-pointer ${sevColor}`}
+                >
+                  <div className="text-[11px] font-semibold leading-tight">{f.title}</div>
+                  <div className="text-[10px] opacity-85 mt-0.5 leading-snug text-[color:var(--text-secondary)]">
+                    {f.detail}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </aside>
   );

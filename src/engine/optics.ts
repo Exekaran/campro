@@ -103,7 +103,8 @@ export function calculateStorageTB(
 export function calculateCameraDori(
   cam: PlacedCamera,
   retentionDays = 30,
-  fps = 20
+  fps = 20,
+  hoursPerDay = 24
 ): DoriStats {
   const f = Math.max(0.8, cam.focalLengthMm);
   const hFovDeg = horizontalFOV(cam.sensorWidthMm, f);
@@ -157,7 +158,7 @@ export function calculateCameraDori(
   const ppmAt10m = cam.resolutionW / Math.max(0.1, widthAt10mM);
 
   const bandwidthMbps = calculateBandwidthMbps(cam.resolutionW, cam.resolutionH, fps, 'H.265');
-  const storage30DaysTb = calculateStorageTB(bandwidthMbps, retentionDays, 24);
+  const storage30DaysTb = calculateStorageTB(bandwidthMbps, retentionDays, hoursPerDay);
 
   return {
     hFovDeg,

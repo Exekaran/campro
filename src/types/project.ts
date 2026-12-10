@@ -154,6 +154,7 @@ export interface BomSettings {
   nvrChannelMargin: boolean;
   retentionDays: number;
   fps: number;
+  recordingHoursPerDay?: number;
   installationPerCamInr: number;
   gstPercent: number;
   discountPercent: number;

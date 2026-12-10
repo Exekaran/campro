@@ -467,6 +467,7 @@ export const useProjectStore = create<ProjectState>()(
           nvrChannelMargin: true,
           retentionDays: 30,
           fps: 20,
+          recordingHoursPerDay: 24,
           installationPerCamInr: 1250,
           gstPercent: 18,
           discountPercent: 0,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CAMERAS } from '../data/cameras.ts';
+import { computeSiteHealthAudit } from './audit.ts';
 import { computeSiteCoverageMetrics, generateAutoPlaceCameras } from './autoPlace.ts';
 import { calculateProjectBom } from './bom.ts';
 import { evaluateCableRunCompliance, evaluateTargetPpm } from './optics.ts';
@@ -216,5 +217,35 @@ describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Stor
     assert.ok(bom.recommendedNvrChannels >= state.cameras.length);
     assert.ok(bom.recommendedPoeWatts >= bom.poeBudgetWithHeadroomWatts);
     assert.ok(bom.maxSingleCableM > 0);
+
+    // Duty cycle 12h/day must cut storage TB strictly in half vs 24h/day
+    const halfDayBom = calculateProjectBom(
+      state.cameras,
+      state.cableRoutes,
+      state.scale.pixelsPerMeter,
+      { ...state.bomSettings, recordingHoursPerDay: 12 }
+    );
+    assert.ok(Math.abs(halfDayBom.totalStorageTb - bom.totalStorageTb / 2) < 0.02);
+
+    // Site Design Health Audit flags uncabled cameras & over-100m IEEE PoE spans
+    const healthyAudit = computeSiteHealthAudit({
+      cameras: state.cameras,
+      cableRoutes: state.cableRoutes,
+      pixelsPerMeter: state.scale.pixelsPerMeter,
+      cableSlackPercent: state.bomSettings.cableSlackPercent,
+      coveredPct: 97,
+    });
+    assert.equal(healthyAudit.criticalCount, 0);
+
+    const uncabledAudit = computeSiteHealthAudit({
+      cameras: state.cameras,
+      cableRoutes: [],
+      pixelsPerMeter: state.scale.pixelsPerMeter,
+      cableSlackPercent: state.bomSettings.cableSlackPercent,
+      coveredPct: 60,
+    });
+    assert.ok(uncabledAudit.findings.some((f) => f.id === 'uncabled-cams'));
+    assert.ok(uncabledAudit.findings.some((f) => f.id === 'low-coverage'));
+    assert.ok(uncabledAudit.scorePct < healthyAudit.scorePct);
   });
 });

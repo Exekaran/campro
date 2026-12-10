@@ -87,7 +87,8 @@ export function buildBomCsvString(state: ProjectState): string {
       const dori = calculateCameraDori(
         cam,
         state.bomSettings.retentionDays,
-        state.bomSettings.fps
+        state.bomSettings.fps,
+        state.bomSettings.recordingHoursPerDay ?? 24
       );
       lines.push(
         [
