@@ -8,6 +8,7 @@ import {
   FileCode2,
   FileDown,
   FilePlus2,
+  HelpCircle,
   Layers,
   Map as MapIcon,
   Monitor,
@@ -54,6 +55,7 @@ export const TopToolbar: React.FC = () => {
   const activeMode = useProjectStore((s) => s.activeMode);
   const setActiveMode = useProjectStore((s) => s.setActiveMode);
   const scale = useProjectStore((s) => s.scale);
+  const lastSavedAt = useProjectStore((s) => s.lastSavedAt);
   const canUndo = useProjectStore((s) => s.past.length > 0);
   const canRedo = useProjectStore((s) => s.future.length > 0);
   const undo = useProjectStore((s) => s.undo);
@@ -73,6 +75,7 @@ export const TopToolbar: React.FC = () => {
   const inspectorOpen = useUiStore((s) => s.inspectorOpen);
   const toggleInspectorOpen = useUiStore((s) => s.toggleInspectorOpen);
   const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen);
+  const setShortcutsModalOpen = useUiStore((s) => s.setShortcutsModalOpen);
   const pushToast = useUiStore((s) => s.pushToast);
 
   const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -202,6 +205,19 @@ export const TopToolbar: React.FC = () => {
         <span className="hidden 2xl:inline-flex items-center px-2 h-6 rounded-full text-[10px] font-mono-cad border border-[color:var(--border-hairline)] bg-[color:var(--surface-control)] text-[color:var(--text-secondary)] shrink-0">
           1m = {scale.pixelsPerMeter.toFixed(0)}px
         </span>
+        {lastSavedAt && (
+          <Tooltip
+            label="Auto-Saved Locally"
+            description={`Last saved at ${new Date(lastSavedAt).toLocaleTimeString()}`}
+            placement="bottom"
+            className="hidden 2xl:inline-flex shrink-0"
+          >
+            <span className="inline-flex items-center gap-1 px-2 h-6 rounded-full text-[10px] font-mono-cad border border-[#30D158]/30 bg-[#30D158]/10 text-[#30D158] shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#30D158]" />
+              Saved
+            </span>
+          </Tooltip>
+        )}
       </div>
 
       {/* Center: Apple-style SegmentedControl Mode Switcher */}
@@ -234,6 +250,18 @@ export const TopToolbar: React.FC = () => {
             <kbd className="font-mono-cad text-[10px]">K</kbd>
           </button>
         </Tooltip>
+
+        {/* Keyboard Shortcuts Reference (?) */}
+        <IconButtonWithTooltip
+          label="Keyboard Shortcuts"
+          shortcut="?"
+          description="View all CAD tools, aiming & editing shortcuts"
+          size="sm"
+          wrapperClassName="hidden md:inline-flex items-center"
+          onClick={() => setShortcutsModalOpen(true)}
+        >
+          <HelpCircle className="w-3.5 h-3.5" />
+        </IconButtonWithTooltip>
 
         {/* Undo / Redo */}
         <IconButtonWithTooltip

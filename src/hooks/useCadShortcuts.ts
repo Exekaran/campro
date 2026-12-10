@@ -16,6 +16,8 @@ export function useCadShortcuts(): void {
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
   const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen);
   const commandPaletteOpen = useUiStore((s) => s.commandPaletteOpen);
+  const shortcutsModalOpen = useUiStore((s) => s.shortcutsModalOpen);
+  const setShortcutsModalOpen = useUiStore((s) => s.setShortcutsModalOpen);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -23,11 +25,12 @@ export function useCadShortcuts(): void {
 
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setShortcutsModalOpen(false);
         setCommandPaletteOpen(!commandPaletteOpen);
         return;
       }
 
-      if (commandPaletteOpen) return;
+      if (commandPaletteOpen || shortcutsModalOpen) return;
 
       const target = e.target as HTMLElement | null;
       const isEditingText =
@@ -143,6 +146,10 @@ export function useCadShortcuts(): void {
         case 'u':
           document.getElementById('drishti-floorplan-input')?.click();
           break;
+        case '?':
+          e.preventDefault();
+          setShortcutsModalOpen(true);
+          break;
         case '0':
           e.preventDefault();
           setActiveMode('2d');
@@ -162,5 +169,7 @@ export function useCadShortcuts(): void {
     toggleZenMode,
     setCommandPaletteOpen,
     commandPaletteOpen,
+    shortcutsModalOpen,
+    setShortcutsModalOpen,
   ]);
 }

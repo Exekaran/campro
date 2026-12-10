@@ -278,6 +278,7 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
   const [draftCableCameraId, setDraftCableCameraId] = useState<string | undefined>(undefined);
   const [draftLineStart, setDraftLineStart] = useState<Point2D | null>(null);
   const [dragGuides, setDragGuides] = useState<number[][]>([]);
+  const [aimingCamId, setAimingCamId] = useState<string | null>(null);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
 
   // Store selectors
@@ -1778,7 +1779,10 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
                       strokeWidth={2}
                       perfectDrawEnabled={false}
                       draggable
-                      onDragStart={() => commitHistory()}
+                      onDragStart={() => {
+                        commitHistory();
+                        setAimingCamId(cam.id);
+                      }}
                       onDragMove={(e) => {
                         const dx = e.target.x() - cam.x;
                         const dy = e.target.y() - cam.y;
@@ -1793,8 +1797,34 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
                           updateCamera(cam.id, { rotationDeg: Math.round(normalized) })
                         );
                       }}
-                      onDragEnd={() => flushPendingDragNow()}
+                      onDragEnd={() => {
+                        flushPendingDragNow();
+                        setAimingCamId(null);
+                      }}
                     />
+                    {aimingCamId === cam.id && (
+                      <Group x={hx + 10 / zoom} y={hy - 18 / zoom} listening={false}>
+                        <Rect
+                          width={42 / zoom}
+                          height={16 / zoom}
+                          cornerRadius={4 / zoom}
+                          fill="#0D0F12"
+                          opacity={0.92}
+                          stroke="#22d3ee"
+                          strokeWidth={1 / zoom}
+                          perfectDrawEnabled={false}
+                        />
+                        <KonvaText
+                          x={6 / zoom}
+                          y={3.5 / zoom}
+                          text={`${Math.round(((cam.rotationDeg % 360) + 360) % 360)}°`}
+                          fontSize={9.5 / zoom}
+                          fontFamily="JetBrains Mono, monospace"
+                          fill="#67e8f9"
+                          perfectDrawEnabled={false}
+                        />
+                      </Group>
+                    )}
                     {/* Draggable Focal / Range Handle */}
                     <Rect
                       x={rx}

@@ -5,6 +5,7 @@ import { LeftSidebar } from '@/components/LeftSidebar';
 import { RightInspector } from '@/components/RightInspector';
 import { TopToolbar } from '@/components/TopToolbar';
 import { CommandPalette } from '@/components/ui/CommandPalette';
+import { ShortcutsModal } from '@/components/ui/ShortcutsModal';
 import { ToastContainer } from '@/components/ui/ToastContainer';
 import { useCadShortcuts } from '@/hooks/useCadShortcuts';
 import { useProjectStore } from '@/store/useProjectStore';
@@ -150,6 +151,7 @@ export function App() {
       {/* Modals, Command Palette & Toasts */}
       <ToastContainer />
       <CommandPalette />
+      <ShortcutsModal />
       <CalibrationModal />
     </div>
   );

@@ -8,6 +8,7 @@ import {
   FileDown,
   FilePlus2,
   FileSpreadsheet,
+  Keyboard,
   Layers,
   Map as MapIcon,
   Monitor,
@@ -58,6 +59,7 @@ function fuzzyScore(text: string, query: string): number {
 export const CommandPalette: React.FC = () => {
   const open = useUiStore((s) => s.commandPaletteOpen);
   const setOpen = useUiStore((s) => s.setCommandPaletteOpen);
+  const setShortcutsModalOpen = useUiStore((s) => s.setShortcutsModalOpen);
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
   const toggleCoverageHeatmap = useUiStore((s) => s.toggleCoverageHeatmap);
   const setThemeMode = useUiStore((s) => s.setThemeMode);
@@ -347,6 +349,16 @@ export const CommandPalette: React.FC = () => {
         },
       },
       {
+        id: 'act-shortcuts-help',
+        category: 'Action',
+        title: 'Show Keyboard Shortcuts',
+        subtitle: 'Open full quick-reference modal for CAD tools, navigation & aiming keys',
+        shortcut: '?',
+        keywords: 'shortcuts keyboard help keys hotkey reference',
+        icon: Keyboard,
+        run: () => setShortcutsModalOpen(true),
+      },
+      {
         id: 'act-export-json',
         category: 'Action',
         title: 'Export Project (.json)',
@@ -381,6 +393,7 @@ export const CommandPalette: React.FC = () => {
     setActiveTool,
     setActiveCatalogId,
     toggleZenMode,
+    setShortcutsModalOpen,
     toggleCoverageHeatmap,
     autoRouteCablesToNvr,
     setThemeMode,

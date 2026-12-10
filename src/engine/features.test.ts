@@ -177,12 +177,14 @@ describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Stor
     // Re-running skips already-linked cameras
     assert.equal(store.autoRouteCablesToNvr().addedCount, 0);
 
-    // BOQ CSV contains UTF-8 BOM, itemized headers, and GST/Grand Total rows
+    // BOQ CSV contains UTF-8 BOM, itemized headers, GST/Grand Total, Camera Schedule & Cable Audit
     const csv = buildBomCsvString(useProjectStore.getState());
     assert.ok(csv.startsWith('\uFEFF'), 'Expected UTF-8 BOM prefix for Excel');
     assert.ok(csv.includes('Item Description'));
     assert.ok(csv.includes('Unit Rate (INR)'));
     assert.ok(csv.includes('Grand Total (INR)'));
+    assert.ok(csv.includes('CAMERA ENGINEERING SCHEDULE'));
+    assert.ok(csv.includes('CABLE & IEEE POE AUDIT'));
   });
 
   it('evaluates live EN 62676-4 target PPM density and IEEE 802.3af/at PoE cable drop compliance', () => {

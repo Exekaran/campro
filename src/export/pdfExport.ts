@@ -1,7 +1,8 @@
 import jsPDF from 'jspdf';
 import { CABLE_TYPES } from '@/data/cameras';
+import { computeSiteCoverageMetrics } from '@/engine/autoPlace';
 import { calculateProjectBom } from '@/engine/bom';
-import { calculateCameraDori } from '@/engine/optics';
+import { calculateCableOrderLengthM, calculateCameraDori } from '@/engine/optics';
 import { computeOccludedFovPolygon } from '@/engine/raycast';
 import type { ProjectState } from '@/types/project';
 
@@ -195,10 +196,20 @@ async function renderHighResSitePlanCanvas(state: ProjectState): Promise<string>
     );
   }
 
-  // Cable routes
+  // Cable routes + length tags
   for (const cab of state.cableRoutes) {
     if (cab.points.length < 4) continue;
     const spec = CABLE_TYPES.find((c) => c.id === cab.cableTypeId) ?? CABLE_TYPES[0];
+    const linkedCam = cab.cameraId
+      ? state.cameras.find((c) => c.id === cab.cameraId)
+      : undefined;
+    const dropM = linkedCam ? linkedCam.mountingHeightM : cab.verticalDropM;
+    const calc = calculateCableOrderLengthM(
+      cab.points,
+      ppm,
+      dropM,
+      state.bomSettings.cableSlackPercent
+    );
     ctx.save();
     ctx.setLineDash([10, 6]);
     ctx.strokeStyle = spec.color;
@@ -209,6 +220,32 @@ async function renderHighResSitePlanCanvas(state: ProjectState): Promise<string>
       ctx.lineTo(tx(cab.points[i]), ty(cab.points[i + 1]));
     }
     ctx.stroke();
+
+    // Label longest segment with exact ordered meters
+    let bestLen = -1;
+    let lx = tx(cab.points[0]);
+    let ly = ty(cab.points[1]);
+    for (let i = 0; i + 3 < cab.points.length; i += 2) {
+      const seg = Math.hypot(cab.points[i + 2] - cab.points[i], cab.points[i + 3] - cab.points[i + 1]);
+      if (seg > bestLen) {
+        bestLen = seg;
+        lx = tx((cab.points[i] + cab.points[i + 2]) / 2);
+        ly = ty((cab.points[i + 1] + cab.points[i + 3]) / 2);
+      }
+    }
+    const lenLabel = `${calc.totalWithSlackM.toFixed(1)}m`;
+    ctx.font = 'bold 11px monospace';
+    const lw = ctx.measureText(lenLabel).width + 10;
+    ctx.fillStyle = 'rgba(13, 15, 18, 0.9)';
+    ctx.fillRect(lx - lw / 2, ly - 9, lw, 16);
+    ctx.strokeStyle = spec.color;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([]);
+    ctx.strokeRect(lx - lw / 2, ly - 9, lw, 16);
+    ctx.fillStyle = '#f5f7fa';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(lenLabel, lx, ly - 0.5);
     ctx.restore();
   }
 
@@ -274,6 +311,7 @@ async function renderHighResSitePlanCanvas(state: ProjectState): Promise<string>
   ctx.strokeRect(20, height - 48, 720, 32);
   ctx.font = 'bold 13px monospace';
   ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ef4444';
   ctx.fillText('RED: ID (250 PPM)', 34, height - 32);
   ctx.fillStyle = '#eab308';
@@ -282,6 +320,57 @@ async function renderHighResSitePlanCanvas(state: ProjectState): Promise<string>
   ctx.fillText('GRN: OBS (62.5)', 360, height - 32);
   ctx.fillStyle = '#3b82f6';
   ctx.fillText('BLU: DETECT (25)', 515, height - 32);
+
+  // Architectural Scale Bar + North Arrow + Coverage Badge
+  const cov = computeSiteCoverageMetrics(state.walls, state.cameras, state.floorPlan, ppm);
+  ctx.fillStyle = 'rgba(12, 18, 30, 0.92)';
+  ctx.fillRect(20, 18, 290, 30);
+  ctx.strokeStyle = '#334155';
+  ctx.strokeRect(20, 18, 290, 30);
+  ctx.fillStyle = cov.coveredPct >= 85 ? '#30D158' : '#FF9F0A';
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText(
+    `COVERAGE: ${cov.coveredPct}% (${cov.coveredAreaM2}/${cov.totalAreaM2} m2)`,
+    32,
+    33
+  );
+
+  // North Arrow Badge (Top Right)
+  ctx.beginPath();
+  ctx.arc(width - 42, 42, 20, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(12, 18, 30, 0.92)';
+  ctx.fill();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#38bdf8';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText('N', width - 42, 46);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.fillText('^', width - 42, 32);
+
+  // Metric Scale Bar (Bottom Right)
+  const scaleMeters = 5;
+  const barPx = Math.max(40, Math.min(260, scaleMeters * ppm * scaleFactor));
+  ctx.fillStyle = 'rgba(12, 18, 30, 0.92)';
+  ctx.fillRect(width - barPx - 44, height - 48, barPx + 24, 32);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(width - barPx - 44, height - 48, barPx + 24, 32);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(width - barPx - 32, height - 26);
+  ctx.lineTo(width - barPx - 32, height - 20);
+  ctx.lineTo(width - 32, height - 20);
+  ctx.lineTo(width - 32, height - 26);
+  ctx.stroke();
+  ctx.fillStyle = '#e2e8f0';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillText(`${scaleMeters} m`, width - 32 - barPx / 2, height - 34);
 
   return canvas.toDataURL('image/png');
 }
@@ -510,7 +599,7 @@ export async function exportProjectPdf(state: ProjectState): Promise<void> {
       p2Y + 13.5
     );
     doc.text(
-      `Recorder: ${bom.recommendedNvrName}  |  PoE Allocation: ${bom.recommendedPoeName}`,
+      `Recorder: ${bom.recommendedNvrName}  |  PoE: ${bom.recommendedPoeName}  |  Storage Write: ${bom.dailyStorageGb.toFixed(1)} GB/d`,
       margin + 4,
       p2Y + 19.5
     );

@@ -19,6 +19,7 @@ interface UiState {
   inspectorOpen: boolean;
   zenMode: boolean;
   commandPaletteOpen: boolean;
+  shortcutsModalOpen: boolean;
   activeWallMaterial: WallMaterial;
   toasts: ToastItem[];
 
@@ -33,6 +34,7 @@ interface UiState {
   setZenMode: (zen: boolean) => void;
   toggleZenMode: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setShortcutsModalOpen: (open: boolean) => void;
   setActiveWallMaterial: (mat: WallMaterial) => void;
   pushToast: (message: string, tone?: ToastItem['tone']) => void;
   dismissToast: (id: string) => void;
@@ -71,6 +73,7 @@ export const useUiStore = create<UiState>()(
       inspectorOpen: typeof window !== 'undefined' ? window.innerWidth >= 1180 : false,
       zenMode: false,
       commandPaletteOpen: false,
+      shortcutsModalOpen: false,
       activeWallMaterial: 'brick',
       toasts: [],
 
@@ -97,6 +100,7 @@ export const useUiStore = create<UiState>()(
       toggleZenMode: () => set((s) => ({ zenMode: !s.zenMode })),
 
       setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+      setShortcutsModalOpen: (shortcutsModalOpen) => set({ shortcutsModalOpen }),
       setActiveWallMaterial: (activeWallMaterial) => set({ activeWallMaterial }),
 
       pushToast: (message, tone = 'info') => {
