@@ -1,0 +1,60 @@
+/* DrishtiCAD — Apple HIG + Fluent 2 Semantic Design Tokens */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas-bg: #0D0F12;
+  --canvas-grid-dot: #1E242E;
+  --canvas-grid-major: #262E3B;
+  --surface-solid: #14171D;
+  --surface-glass: rgba(22, 26, 34, 0.82);
+  --surface-glass-3d: rgba(20, 23, 29, 0.93);
+  --surface-control: #1E232D;
+  --surface-control-hover: #272E3B;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-floating: 0 10px 28px -4px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.22);
+  --text-primary: #F5F7FA;
+  --text-secondary: #9BA3B0;
+  --text-muted: #6B7485;
+  --accent-primary: #0A84FF;
+  --accent-hover: #409CFF;
+  --accent-tint: rgba(10, 132, 255, 0.15);
+  --accent-ai: #5AC8FA;
+
+  /* CAD & Accessible Color-Blind Safe DORI Tokens */
+  --dori-id: #FF375F;
+  --dori-recog: #FF9F0A;
+  --dori-obs: #30D158;
+  --dori-detect: #64D2FF;
+  --cad-cable: #BF5AF2;
+  --cad-wall-core: #E2E8F0;
+  --cad-wall-casing: #0F172A;
+
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --canvas-bg: #F2F4F8;
+  --canvas-grid-dot: #D5DCE6;
+  --canvas-grid-major: #BCC6D6;
+  --surface-solid: #FAFBFD;
+  --surface-glass: rgba(255, 255, 255, 0.84);
+  --surface-glass-3d: rgba(255, 255, 255, 0.94);
+  --surface-control: #FFFFFF;
+  --surface-control-hover: #F1F4F9;
+  --border-hairline: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.17);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --shadow-floating: 0 8px 24px -6px rgba(15, 23, 42, 0.10), 0 2px 5px rgba(15, 23, 42, 0.05);
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --accent-primary: #0071E3;
+  --accent-hover: #0077ED;
+  --accent-tint: rgba(0, 113, 227, 0.11);
+  --accent-ai: #0284C7;
+}

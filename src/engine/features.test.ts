@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { CAMERAS } from '../data/cameras.ts';
+import { computeSiteCoverageMetrics, generateAutoPlaceCameras } from './autoPlace.ts';
+import { calculateProjectBom } from './bom.ts';
+import { evaluateCableRunCompliance, evaluateTargetPpm } from './optics.ts';
+import { buildBomCsvString } from '../export/csvExport.ts';
+import { buildProjectDxfString } from '../export/dxfExport.ts';
+import { buildProjectBackupPayload, parseProjectBackupJson } from '../export/projectBackup.ts';
+import { useProjectStore } from '../store/useProjectStore.ts';
+import type { FloorPlan, WallSegment } from '../types/project.ts';
+
+describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Store)', () => {
+  it('validates 34 Indian CCTV catalog models and all required datasheet metrics', () => {
+    assert.ok(CAMERAS.length >= 30, `Expected >= 30 camera models, found ${CAMERAS.length}`);
+    const brands = new Set(CAMERAS.map((c) => c.brand));
+    for (const expectedBrand of ['Hikvision', 'CP Plus', 'Dahua', 'Uniview', 'Axis'] as const) {
+      assert.ok(brands.has(expectedBrand), `Missing brand ${expectedBrand}`);
+    }
+
+    for (const cam of CAMERAS) {
+      assert.ok(cam.sensorWidthMm > 0 && cam.sensorHeightMm > 0, `Invalid sensor on ${cam.id}`);
+      assert.ok(
+        cam.focalMinMm > 0 && cam.focalMaxMm >= cam.focalMinMm,
+        `Invalid focal range on ${cam.id}`
+      );
+      assert.ok(cam.resolutionW >= 1920 && cam.resolutionH >= 1080, `Invalid resolution on ${cam.id}`);
+      assert.ok(cam.irRangeM > 0 && cam.powerWatts > 0 && cam.priceINR > 0, `Invalid specs on ${cam.id}`);
+    }
+  });
+
+  it('auto-places cameras in a walled room and improves raycasted coverage percentage', () => {
+    const ppm = 40;
+    const walls: WallSegment[] = [
+      { id: 'n', x1: 100, y1: 100, x2: 820, y2: 100, heightM: 3.5, thicknessM: 0.2, material: 'concrete', blocksFov: true },
+      { id: 'e', x1: 820, y1: 100, x2: 820, y2: 580, heightM: 3.5, thicknessM: 0.2, material: 'concrete', blocksFov: true },
+      { id: 's1', x1: 100, y1: 580, x2: 400, y2: 580, heightM: 3.5, thicknessM: 0.2, material: 'concrete', blocksFov: true },
+      { id: 'door', x1: 400, y1: 580, x2: 540, y2: 580, heightM: 3.0, thicknessM: 0.08, material: 'glass', blocksFov: false },
+      { id: 's2', x1: 540, y1: 580, x2: 820, y2: 580, heightM: 3.5, thicknessM: 0.2, material: 'concrete', blocksFov: true },
+      { id: 'w', x1: 100, y1: 100, x2: 100, y2: 580, heightM: 3.5, thicknessM: 0.2, material: 'concrete', blocksFov: true },
+    ];
+    const emptyPlan: FloorPlan = {
+      imageUrl: null,
+      fileName: null,
+      sourceType: null,
+      width: 0,
+      height: 0,
+      opacity: 0.65,
+      offsetX: 0,
+      offsetY: 0,
+    };
+
+    const res = generateAutoPlaceCameras(walls, [], emptyPlan, ppm, CAMERAS[2]);
+    assert.equal(res.coverageBeforePct, 0);
+    assert.ok(res.placements.length >= 2);
+    assert.ok(res.coverageAfterPct >= 80, `Expected >= 80% coverage, got ${res.coverageAfterPct}%`);
+    assert.ok(res.placements.some((p) => p.label.startsWith('AI-ENTRY-') || p.label.startsWith('AI-CAM-')));
+  });
+
+  it('builds valid AutoCAD DXF ASCII with WALLS, CAMERAS, FOV, and CABLES layers', () => {
+    const store = useProjectStore.getState();
+    store.loadDemoWarehouse();
+    const dxf = buildProjectDxfString(useProjectStore.getState());
+
+    assert.ok(dxf.includes('SECTION'));
+    assert.ok(dxf.includes('ENTITIES'));
+    assert.ok(dxf.includes('WALLS'));
+    assert.ok(dxf.includes('CAMERAS'));
+    assert.ok(dxf.includes('FOV'));
+    assert.ok(dxf.includes('CABLES'));
+    assert.ok(dxf.includes('CAM-01 NW Bay'));
+    assert.ok(dxf.trim().endsWith('EOF'));
+  });
+
+  it('round-trips JSON project backup and rejects invalid payloads', () => {
+    const store = useProjectStore.getState();
+    store.loadDemoWarehouse();
+    const payload = buildProjectBackupPayload(useProjectStore.getState());
+    const parsed = parseProjectBackupJson(JSON.stringify(payload));
+
+    assert.equal(parsed.projectName, 'Peenya Logistics Warehouse — Bay A');
+    assert.equal(parsed.cameras?.length, 4);
+    assert.equal(parsed.walls?.length, 10);
+
+    // NVR-only empty floorplan backup should validate
+    const nvrOnly = parseProjectBackupJson(JSON.stringify({ nvrNodes: [{ id: 'nvr-1', x: 10, y: 10 }] }));
+    assert.equal(nvrOnly.nvrNodes?.length, 1);
+
+    assert.throws(() => parseProjectBackupJson(JSON.stringify({ hello: 'world' })));
+  });
+
+  it('executes full Zustand store CRUD, scale calibration, backup import, and undo/redo', () => {
+    const store = useProjectStore.getState();
+
+    store.resetBlankProject();
+    assert.equal(useProjectStore.getState().cameras.length, 0);
+    assert.equal(useProjectStore.getState().walls.length, 0);
+
+    const camId = store.addCameraFromCatalog(CAMERAS[0].id, 240, 200);
+    assert.equal(useProjectStore.getState().cameras.length, 1);
+    store.updateCamera(camId, { focalLengthMm: 6.0, rotationDeg: 135, tiltDeg: 30 }, true);
+    assert.equal(useProjectStore.getState().cameras[0].focalLengthMm, 6.0);
+
+    store.duplicateCamera(camId);
+    assert.equal(useProjectStore.getState().cameras.length, 2);
+
+    store.undo();
+    assert.equal(useProjectStore.getState().cameras.length, 1);
+    store.redo();
+    assert.equal(useProjectStore.getState().cameras.length, 2);
+
+    const wallId = store.addWall(100, 100, 500, 100, 'brick', 3.4);
+    assert.ok(useProjectStore.getState().walls.some((w) => w.id === wallId));
+
+    const nvrId = store.addNvrNode(600, 120);
+    assert.ok(useProjectStore.getState().nvrNodes.some((n) => n.id === nvrId));
+
+    const cabId = store.addCableRoute([240, 200, 600, 120], 'cat6-indoor', camId, 3.2);
+    assert.ok(useProjectStore.getState().cableRoutes.some((c) => c.id === cabId));
+
+    store.addMeasurement(100, 100, 300, 100);
+    assert.equal(useProjectStore.getState().measurements.length, 1);
+    store.clearMeasurements();
+    assert.equal(useProjectStore.getState().measurements.length, 0);
+
+    store.setPendingCalibrationPx(480);
+    store.applyCalibration(12);
+    assert.equal(useProjectStore.getState().scale.pixelsPerMeter, 40);
+    assert.equal(useProjectStore.getState().scale.isCalibrated, true);
+
+    store.loadDemoWarehouse();
+    const backup = buildProjectBackupPayload(useProjectStore.getState());
+    store.resetBlankProject();
+    store.importProjectBackup(backup);
+    assert.equal(useProjectStore.getState().projectName, 'Peenya Logistics Warehouse — Bay A');
+    assert.equal(useProjectStore.getState().cameras.length, 4);
+  });
+
+  it('computes site coverage metrics, draws room boxes, auto-routes cables, applies optics to all, and builds BOQ CSV', () => {
+    const store = useProjectStore.getState();
+    store.resetBlankProject();
+
+    // Draw a 10m x 6m room box (400px x 240px @ 40px/m)
+    const createdWallCount = store.addRoomBox(100, 100, 500, 340, 'concrete', 3.2);
+    assert.equal(createdWallCount, 4);
+    assert.equal(useProjectStore.getState().walls.length, 4);
+
+    // Place 2 cameras inside the room aimed inward toward the room center
+    const cam1 = store.addCameraFromCatalog(CAMERAS[0].id, 130, 130, { rotationDeg: 35 });
+    const cam2 = store.addCameraFromCatalog(CAMERAS[1].id, 470, 310, { rotationDeg: 215 });
+
+    // Evaluate live coverage metrics
+    const metrics = computeSiteCoverageMetrics(
+      useProjectStore.getState().walls,
+      useProjectStore.getState().cameras,
+      useProjectStore.getState().floorPlan,
+      useProjectStore.getState().scale.pixelsPerMeter
+    );
+    assert.ok(metrics.totalPoints > 0, 'Expected positive coverage samples inside room');
+    assert.ok(metrics.coveredPct > 20, `Expected >20% coverage, got ${metrics.coveredPct}%`);
+    assert.ok(metrics.coveredAreaM2 > 0 && metrics.totalAreaM2 >= 50, 'Expected ~60m² room area');
+
+    // Apply Optics to All copies tilt/mountingHeight/FOV across sibling cameras
+    store.updateCamera(cam1, { tiltDeg: 35, mountingHeightM: 4.2, focalLengthMm: 6.0 });
+    const updatedCount = store.applyOpticsToAll(cam1);
+    assert.equal(updatedCount, 1);
+    const syncedCam2 = useProjectStore.getState().cameras.find((c) => c.id === cam2);
+    assert.equal(syncedCam2?.tiltDeg, 35);
+    assert.equal(syncedCam2?.mountingHeightM, 4.2);
+
+    // Auto-route cables creates 1 default NVR if missing + orthogonal routes for both cameras
+    const routed = store.autoRouteCablesToNvr();
+    assert.equal(routed.addedCount, 2);
+    assert.equal(routed.totalCables, 2);
+    assert.equal(useProjectStore.getState().nvrNodes.length, 1);
+    assert.equal(useProjectStore.getState().cableRoutes.length, 2);
+    // Re-running skips already-linked cameras
+    assert.equal(store.autoRouteCablesToNvr().addedCount, 0);
+
+    // BOQ CSV contains UTF-8 BOM, itemized headers, and GST/Grand Total rows
+    const csv = buildBomCsvString(useProjectStore.getState());
+    assert.ok(csv.startsWith('\uFEFF'), 'Expected UTF-8 BOM prefix for Excel');
+    assert.ok(csv.includes('Item Description'));
+    assert.ok(csv.includes('Unit Rate (INR)'));
+    assert.ok(csv.includes('Grand Total (INR)'));
+  });
+
+  it('evaluates live EN 62676-4 target PPM density and IEEE 802.3af/at PoE cable drop compliance', () => {
+    const store = useProjectStore.getState();
+    store.loadDemoWarehouse();
+    const state = useProjectStore.getState();
+    const cam = state.cameras[0];
+
+    const closePpm = evaluateTargetPpm(cam, 4.0);
+    const farPpm = evaluateTargetPpm(cam, 35.0);
+    assert.ok(closePpm.ppm > farPpm.ppm, 'Closer target must have higher PPM density');
+    assert.ok(['ID', 'REC'].includes(closePpm.grade));
+
+    const shortRun = evaluateCableRunCompliance(35, 7.5);
+    assert.equal(shortRun.status, 'pass');
+    assert.ok(shortRun.deliveredVoltageV > 44);
+
+    const longRun = evaluateCableRunCompliance(115, 12.0);
+    assert.equal(longRun.status, 'over-limit');
+    assert.ok(longRun.voltageDropV > 3);
+
+    const bom = calculateProjectBom(
+      state.cameras,
+      state.cableRoutes,
+      state.scale.pixelsPerMeter,
+      state.bomSettings
+    );
+    assert.ok(bom.dailyStorageGb > 0);
+    assert.ok(bom.recommendedNvrChannels >= state.cameras.length);
+    assert.ok(bom.recommendedPoeWatts >= bom.poeBudgetWithHeadroomWatts);
+    assert.ok(bom.maxSingleCableM > 0);
+  });
+});
