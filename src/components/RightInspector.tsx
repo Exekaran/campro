@@ -13,6 +13,7 @@ import {
   Info,
   Moon,
   Radar,
+  RotateCcw,
   Route,
   Server,
   ShieldAlert,
@@ -161,6 +162,7 @@ export const RightInspector: React.FC = () => {
   const nvrNodes = useProjectStore((s) => s.nvrNodes);
   const scale = useProjectStore((s) => s.scale);
   const bomSettings = useProjectStore((s) => s.bomSettings);
+  const setBomSettings = useProjectStore((s) => s.setBomSettings);
   const setSelection = useProjectStore((s) => s.setSelection);
   const commitHistory = useProjectStore((s) => s.commitHistory);
   const updateCamera = useProjectStore((s) => s.updateCamera);
@@ -989,6 +991,10 @@ export const RightInspector: React.FC = () => {
   // Selected Cable Route Inspector
   if (selectedCable) {
     const spec = CABLE_TYPES.find((t) => t.id === selectedCable.cableTypeId) ?? CABLE_TYPES[0];
+    const cableOverrideKey = `cable:${spec.id}`;
+    const cableOverrides = bomSettings.priceOverrides ?? {};
+    const isCableRateOverridden = cableOverrides[cableOverrideKey] !== undefined;
+    const effectiveRateInr = cableOverrides[cableOverrideKey] ?? spec.pricePerMeterInr;
     const linkedCam = selectedCable.cameraId
       ? cameras.find((c) => c.id === selectedCable.cameraId)
       : undefined;
@@ -1051,6 +1057,7 @@ export const RightInspector: React.FC = () => {
               Cable Type
             </label>
             <select
+              aria-label="Cable Type Specification"
               value={selectedCable.cableTypeId}
               onChange={(e) =>
                 updateCableRoute(selectedCable.id, { cableTypeId: e.target.value }, true)
@@ -1059,10 +1066,52 @@ export const RightInspector: React.FC = () => {
             >
               {CABLE_TYPES.map((ct) => (
                 <option key={ct.id} value={ct.id}>
-                  {ct.name} (₹{ct.pricePerMeterInr}/m)
+                  {ct.name}
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 bg-[color:var(--surface-control)] px-2.5 py-2 rounded-[8px] border border-[color:var(--border-hairline)]">
+            <span className="text-[11px] text-[color:var(--text-secondary)]">
+              Cable Rate (₹ / m)
+            </span>
+            <div className="flex items-center gap-1">
+              {isCableRateOverridden && (
+                <Tooltip label={`Reset Default (₹${spec.pricePerMeterInr}/m)`} placement="top">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = { ...cableOverrides };
+                      delete next[cableOverrideKey];
+                      setBomSettings({ priceOverrides: next });
+                    }}
+                    aria-label="Reset cable rate override"
+                    className="p-1 text-[#FF9F0A] cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </button>
+                </Tooltip>
+              )}
+              <input
+                type="number"
+                aria-label="Cable Rate per Meter (INR)"
+                min={0}
+                max={10000}
+                value={effectiveRateInr}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (!Number.isFinite(n)) return;
+                  setBomSettings({
+                    priceOverrides: {
+                      ...cableOverrides,
+                      [cableOverrideKey]: Math.max(0, Math.min(10000, n)),
+                    },
+                  });
+                }}
+                className="w-20 h-7 bg-[color:var(--surface-solid)] border border-[color:var(--border-hairline)] rounded-[6px] px-2 text-right font-mono-cad text-xs text-[color:var(--text-primary)]"
+              />
+            </div>
           </div>
 
           <div>
@@ -1108,7 +1157,7 @@ export const RightInspector: React.FC = () => {
             </div>
             <div className="flex justify-between text-[#30D158] font-semibold">
               <span>Est. Cost</span>
-              <span>{formatInr(calc.totalWithSlackM * spec.pricePerMeterInr)}</span>
+              <span>{formatInr(calc.totalWithSlackM * effectiveRateInr)}</span>
             </div>
           </div>
 

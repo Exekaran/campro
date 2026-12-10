@@ -334,6 +334,8 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
   const addMeasurement = useProjectStore((s) => s.addMeasurement);
   const setPendingCalibrationPx = useProjectStore((s) => s.setPendingCalibrationPx);
   const setFloorPlan = useProjectStore((s) => s.setFloorPlan);
+  const importWalls = useProjectStore((s) => s.importWalls);
+  const setPixelsPerMeter = useProjectStore((s) => s.setPixelsPerMeter);
 
   const stopViewAnimation = useCallback(() => {
     if (viewRafRef.current !== null) {
@@ -879,10 +881,41 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
     const droppedFile = e.dataTransfer.files?.[0];
     if (!droppedFile) return;
 
+    const lowerName = droppedFile.name.toLowerCase();
+    const isCad = lowerName.endsWith('.dxf') || lowerName.endsWith('.dwg');
     const isPdf =
       droppedFile.type === 'application/pdf' ||
-      droppedFile.name.toLowerCase().endsWith('.pdf');
-    if (isPdf) {
+      lowerName.endsWith('.pdf');
+    if (isCad) {
+      try {
+        const { renderDxfFloorPlan } = await import('@/engine/dxfLoader');
+        const rendered = await renderDxfFloorPlan(droppedFile);
+        setPixelsPerMeter(rendered.pixelsPerMeter);
+        setFloorPlan({
+          imageUrl: rendered.imageUrl,
+          fileName: droppedFile.name,
+          sourceType: 'image',
+          width: rendered.width,
+          height: rendered.height,
+          opacity: 0.78,
+          offsetX: rendered.offsetX,
+          offsetY: rendered.offsetY,
+        });
+        const importedCount = importWalls(rendered.walls, false);
+        pushToast(
+          `AutoCAD DXF "${droppedFile.name}" loaded (${importedCount} walls, 1m = ${rendered.pixelsPerMeter}px).`,
+          'success'
+        );
+        window.setTimeout(() => fitToSceneRef.current(), 60);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.startsWith('BINARY_DWG:')) {
+          pushToast(msg.replace('BINARY_DWG:', '').trim(), 'warning');
+        } else {
+          pushToast(`Failed to parse AutoCAD DXF "${droppedFile.name}". Check ASCII DXF entities.`, 'warning');
+        }
+      }
+    } else if (isPdf) {
       try {
         const { renderPdfFloorPlan } = await import('@/engine/pdfLoader');
         const rendered = await renderPdfFloorPlan(droppedFile, 1);
@@ -926,7 +959,7 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
       };
       reader.readAsDataURL(droppedFile);
     } else {
-      pushToast(`Unsupported file "${droppedFile.name}". Drop PDF, PNG, JPG, or WebP.`, 'warning');
+      pushToast(`Unsupported file "${droppedFile.name}". Drop PDF, AutoCAD DXF (.dxf), PNG, JPG, or WebP.`, 'warning');
     }
   };
 
@@ -2205,7 +2238,7 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
                 Start Your CCTV Site Design
               </h2>
               <p className="text-xs text-[color:var(--text-secondary)]">
-                Drop a PDF / PNG / JPG floor plan anywhere on the canvas, or launch a pre-configured layout in 1 click.
+                Drop a PDF, AutoCAD DXF (.dxf), PNG, or JPG floor plan anywhere on the canvas, or launch a pre-configured layout in 1 click.
               </p>
             </div>
             <div className="flex flex-col gap-2">
@@ -2227,7 +2260,7 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
                 className="h-8 px-4 rounded-[8px] bg-[color:var(--surface-control)] hover:bg-[color:var(--surface-control-hover)] border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-primary)] inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.97] glass-spring"
               >
                 <UploadCloud className="w-4 h-4 text-[color:var(--accent-ai)]" />
-                <span>Upload Floor Plan (PDF / PNG / JPG)</span>
+                <span>Upload Floor Plan (PDF / DXF / PNG / JPG)</span>
               </button>
               <button
                 type="button"
@@ -2247,7 +2280,7 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
         <div className="pointer-events-none fixed inset-0 z-[40] bg-[color:var(--accent-tint)] backdrop-blur-sm border-2 border-dashed border-[color:var(--accent-primary)] flex items-center justify-center">
           <div className="glass-panel px-6 py-4 flex items-center gap-3 text-sm font-semibold text-[color:var(--text-primary)]">
             <UploadCloud className="w-5 h-5 text-[color:var(--accent-primary)]" />
-            <span>Drop PDF, PNG, or JPG Floor Plan Here</span>
+            <span>Drop PDF, DXF, PNG, or JPG Floor Plan Here</span>
           </div>
         </div>
       )}

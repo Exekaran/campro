@@ -8,6 +8,7 @@ import {
   ImagePlus,
   MousePointer2,
   Radar,
+  RotateCcw,
   Route,
   Ruler,
   Scaling,
@@ -70,6 +71,10 @@ export const LeftSidebar: React.FC = () => {
   const walls = useProjectStore((s) => s.walls);
   const cameras = useProjectStore((s) => s.cameras);
   const scale = useProjectStore((s) => s.scale);
+  const bomSettings = useProjectStore((s) => s.bomSettings);
+  const setBomSettings = useProjectStore((s) => s.setBomSettings);
+  const importWalls = useProjectStore((s) => s.importWalls);
+  const setPixelsPerMeter = useProjectStore((s) => s.setPixelsPerMeter);
   const addAutoPlacedCameras = useProjectStore((s) => s.addAutoPlacedCameras);
   const autoRouteCablesToNvr = useProjectStore((s) => s.autoRouteCablesToNvr);
 
@@ -92,8 +97,46 @@ export const LeftSidebar: React.FC = () => {
     e.target.value = '';
     if (!file) return;
 
-    const isPdf =
-      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const lowerName = file.name.toLowerCase();
+    const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+    const isCad = lowerName.endsWith('.dxf') || lowerName.endsWith('.dwg');
+
+    if (isCad) {
+      setLoadingPdf(true);
+      try {
+        const { renderDxfFloorPlan } = await import('@/engine/dxfLoader');
+        const rendered = await renderDxfFloorPlan(file);
+        setPixelsPerMeter(rendered.pixelsPerMeter);
+        setFloorPlan({
+          imageUrl: rendered.imageUrl,
+          fileName: file.name,
+          sourceType: 'image',
+          width: rendered.width,
+          height: rendered.height,
+          opacity: 0.78,
+          offsetX: rendered.offsetX,
+          offsetY: rendered.offsetY,
+        });
+        const importedCount = importWalls(rendered.walls, false);
+        setActiveMode('2d');
+        setActiveTool('select');
+        pushToast(
+          `AutoCAD DXF "${file.name}" loaded (${importedCount} walls, 1m = ${rendered.pixelsPerMeter}px).`,
+          'success'
+        );
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent('drishti:fit-plan')), 60);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.startsWith('BINARY_DWG:')) {
+          pushToast(msg.replace('BINARY_DWG:', '').trim(), 'warning');
+        } else {
+          pushToast(`Failed to parse AutoCAD DXF "${file.name}". Check ASCII DXF entities.`, 'warning');
+        }
+      } finally {
+        setLoadingPdf(false);
+      }
+      return;
+    }
 
     if (isPdf) {
       setLoadingPdf(true);
@@ -199,9 +242,9 @@ export const LeftSidebar: React.FC = () => {
     { id: 'measure', label: 'Measure Distance', description: 'Measure span on plan', icon: Ruler },
     {
       id: 'upload-plan',
-      label: loadingPdf ? 'Loading PDF...' : 'Upload Floor Plan',
+      label: loadingPdf ? 'Loading Plan...' : 'Upload Floor Plan',
       shortcut: 'U',
-      description: 'Import PDF, PNG, JPG, or WebP blueprint',
+      description: 'Import PDF, AutoCAD DXF (.dxf), PNG, JPG, or WebP blueprint',
       icon: ImagePlus,
       action: () => fileInputRef.current?.click(),
     },
@@ -238,7 +281,7 @@ export const LeftSidebar: React.FC = () => {
         id="drishti-floorplan-input"
         ref={fileInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf,.pdf"
+        accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf,.pdf,application/dxf,.dxf,.dwg"
         onChange={handleFloorPlanFile}
         className="hidden"
       />
@@ -353,25 +396,76 @@ export const LeftSidebar: React.FC = () => {
               </div>
             )}
 
-            {activeTool === 'draw-cable' && (
-              <div className="p-2 rounded-[8px] bg-[color:var(--surface-control)] border border-[color:var(--border-hairline)]">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--text-muted)] mb-1">
-                  Cable Spec
+            {activeTool === 'draw-cable' && (() => {
+              const activeSpec =
+                CABLE_TYPES.find((c) => c.id === activeCableTypeId) ?? CABLE_TYPES[0];
+              const overrideKey = `cable:${activeSpec.id}`;
+              const overrides = bomSettings.priceOverrides ?? {};
+              const isOverridden = overrides[overrideKey] !== undefined;
+              const currentRate = overrides[overrideKey] ?? activeSpec.pricePerMeterInr;
+              return (
+                <div className="p-2 rounded-[8px] bg-[color:var(--surface-control)] border border-[color:var(--border-hairline)] space-y-2">
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--text-muted)] mb-1">
+                      Cable Spec
+                    </div>
+                    <select
+                      aria-label="Active Cable Specification"
+                      value={activeCableTypeId}
+                      onChange={(e) => setActiveCableTypeId(e.target.value)}
+                      className="w-full h-7 bg-[color:var(--surface-solid)] border border-[color:var(--border-hairline)] rounded-[6px] px-2 text-[11px] text-[color:var(--text-primary)]"
+                    >
+                      {CABLE_TYPES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.shortName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-[color:var(--text-secondary)]">
+                      Rate (₹ / m)
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {isOverridden && (
+                        <Tooltip label={`Reset Default (₹${activeSpec.pricePerMeterInr}/m)`} placement="top">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = { ...overrides };
+                              delete next[overrideKey];
+                              setBomSettings({ priceOverrides: next });
+                            }}
+                            aria-label="Reset cable rate"
+                            className="p-1 text-[#FF9F0A] cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                          </button>
+                        </Tooltip>
+                      )}
+                      <input
+                        type="number"
+                        aria-label="Editable cable rate per meter"
+                        min={0}
+                        max={10000}
+                        value={currentRate}
+                        onChange={(e) => {
+                          const n = Number(e.target.value);
+                          if (!Number.isFinite(n)) return;
+                          setBomSettings({
+                            priceOverrides: {
+                              ...overrides,
+                              [overrideKey]: Math.max(0, Math.min(10000, n)),
+                            },
+                          });
+                        }}
+                        className="w-16 h-6 bg-[color:var(--surface-solid)] border border-[color:var(--border-hairline)] rounded-[5px] px-1.5 text-right text-[11px] font-mono-cad text-[color:var(--text-primary)]"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <select
-                  aria-label="Active Cable Specification"
-                  value={activeCableTypeId}
-                  onChange={(e) => setActiveCableTypeId(e.target.value)}
-                  className="w-full h-7 bg-[color:var(--surface-solid)] border border-[color:var(--border-hairline)] rounded-[6px] px-2 text-[11px] text-[color:var(--text-primary)]"
-                >
-                  {CABLE_TYPES.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.shortName} (₹{c.pricePerMeterInr}/m)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+              );
+            })()}
 
             {activeTool === 'measure' && measurements.length > 0 && (
               <button

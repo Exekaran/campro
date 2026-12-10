@@ -7,6 +7,7 @@ import { calculateProjectBom } from './bom.ts';
 import { evaluateCableRunCompliance, evaluateTargetPpm } from './optics.ts';
 import { buildBomCsvString } from '../export/csvExport.ts';
 import { buildProjectDxfString } from '../export/dxfExport.ts';
+import { isBinaryDwgHeader, parseAsciiDxfGeometry } from './dxfLoader.ts';
 import { buildProjectBackupPayload, parseProjectBackupJson } from '../export/projectBackup.ts';
 import { useProjectStore } from '../store/useProjectStore.ts';
 import type { FloorPlan, WallSegment } from '../types/project.ts';
@@ -257,5 +258,58 @@ describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Stor
     assert.ok(uncabledAudit.findings.some((f) => f.id === 'uncabled-cams'));
     assert.ok(uncabledAudit.findings.some((f) => f.id === 'low-coverage'));
     assert.ok(uncabledAudit.scorePct < healthyAudit.scorePct);
+  });
+
+  it('parses AutoCAD DXF entities ($INSUNITS, LWPOLYLINE, GLASS layer, DWG magic check) and applies cable price overrides in BOM', () => {
+    const store = useProjectStore.getState();
+    store.loadDemoWarehouse();
+    const exportedDxf = buildProjectDxfString(useProjectStore.getState());
+    assert.ok(exportedDxf.includes('NVR_RACK'));
+
+    // Round-trip exported DXF: architectural WALLS parse back while CAMERAS/FOV/CABLES/NVR_RACK are skipped
+    const roundTripped = parseAsciiDxfGeometry(exportedDxf);
+    assert.equal(roundTripped.walls.length, 10);
+    assert.ok(roundTripped.pixelsPerMeter >= 12);
+
+    // Millimeter ($INSUNITS=4) LWPOLYLINE + GLASS layer DXF sample (10m x 6m room = 10000mm x 6000mm)
+    const mmDxf = [
+      '0', 'SECTION', '2', 'HEADER',
+      '9', '$INSUNITS', '70', '4',
+      '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'LWPOLYLINE', '8', 'A-WALL', '70', '1',
+      '10', '0', '20', '0',
+      '10', '10000', '20', '0',
+      '10', '10000', '20', '6000',
+      '10', '0', '20', '6000',
+      '0', 'LINE', '8', 'A-GLASS-DOOR', '10', '4000', '20', '0', '11', '6000', '21', '0',
+      '0', 'ENDSEC', '0', 'EOF',
+    ].join('\n');
+
+    const parsedMm = parseAsciiDxfGeometry(mmDxf);
+    assert.equal(parsedMm.unitScaleToMeters, 0.001);
+    assert.equal(parsedMm.walls.length, 5);
+    assert.ok(parsedMm.walls.some((w) => w.material === 'glass' && w.blocksFov === false));
+
+    // Binary DWG detection ("AC1032") vs ASCII DXF
+    assert.equal(isBinaryDwgHeader(new Uint8Array([0x41, 0x43, 0x31, 0x30, 0x33, 0x32])), true);
+    assert.equal(isBinaryDwgHeader(new TextEncoder().encode('  0\nSECTION\n')), false);
+
+    // Editable cable price overrides propagate directly into BOQ cable line item & totals
+    const s = useProjectStore.getState();
+    const baseBom = calculateProjectBom(s.cameras, s.cableRoutes, s.scale.pixelsPerMeter, s.bomSettings);
+    const baseCableLine = baseBom.rows.find((r) => r.overrideKey.startsWith('cable:'));
+    assert.ok(baseCableLine, 'Expected cable row in Demo Warehouse BOQ');
+    const customBom = calculateProjectBom(s.cameras, s.cableRoutes, s.scale.pixelsPerMeter, {
+      ...s.bomSettings,
+      priceOverrides: {
+        ...s.bomSettings.priceOverrides,
+        [baseCableLine.overrideKey]: 99,
+      },
+    });
+    const customCableLine = customBom.rows.find((r) => r.overrideKey === baseCableLine.overrideKey);
+    assert.ok(customCableLine);
+    assert.equal(customCableLine.rate, 99);
+    assert.ok(customBom.subtotal > baseBom.subtotal);
   });
 });
