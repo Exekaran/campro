@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Box,
   Camera,
@@ -10,6 +11,7 @@ import {
   FilePlus2,
   HelpCircle,
   Layers,
+  LogOut,
   Map as MapIcon,
   Monitor,
   Moon,
@@ -24,11 +26,14 @@ import {
   Tag,
   Undo2,
   Upload,
+  UserCheck,
+  UserRound,
 } from 'lucide-react';
 import { IconButtonWithTooltip } from '@/components/ui/IconButtonWithTooltip';
 import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { exportProjectJson, parseProjectBackupJson } from '@/export/projectBackup';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { type ThemeMode, useUiStore } from '@/store/useUiStore';
 import type { WorkspaceMode } from '@/types/project';
@@ -81,9 +86,50 @@ export const TopToolbar: React.FC = () => {
   const pushToast = useUiStore((s) => s.pushToast);
 
   const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const accountMenuPopoverRef = useRef<HTMLDivElement | null>(null);
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState(projectName);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [menuCoords, setMenuCoords] = useState<{ top: number; right: number }>({
+    top: 62,
+    right: 10,
+  });
+
+  const session = useAuthStore((s) => s.session);
+  const signOut = useAuthStore((s) => s.signOut);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const syncCoords = () => {
+      const rect = accountMenuRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setMenuCoords({
+        top: Math.round(rect.bottom + 8),
+        right: Math.max(10, Math.round(window.innerWidth - rect.right)),
+      });
+    };
+    syncCoords();
+
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (accountMenuRef.current?.contains(target)) return;
+      if (accountMenuPopoverRef.current?.contains(target)) return;
+      setAccountMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', syncCoords);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', syncCoords);
+    };
+  }, [accountMenuOpen]);
 
   const handleSaveName = () => {
     const trimmed = draftName.trim();
@@ -431,6 +477,95 @@ export const TopToolbar: React.FC = () => {
           >
             <PanelRight className="w-3.5 h-3.5" />
           </IconButtonWithTooltip>
+        )}
+
+        {/* Account / Guest Session Menu */}
+        {session && (
+          <div ref={accountMenuRef} className="relative shrink-0">
+            <Tooltip
+              label={session.mode === 'guest' ? 'Guest Session' : session.name}
+              description={
+                session.mode === 'guest'
+                  ? 'Click to sign in with an account or sign out'
+                  : `${session.email ?? ''} · Click for account options`
+              }
+              placement="bottom"
+            >
+              <button
+                type="button"
+                aria-label="Account and Guest Session Menu"
+                aria-expanded={accountMenuOpen}
+                onClick={() => setAccountMenuOpen((o) => !o)}
+                className="h-8 px-2 rounded-[8px] bg-[color:var(--surface-control)] hover:bg-[color:var(--surface-control-hover)] border border-[color:var(--border-hairline)] text-[11px] font-medium text-[color:var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.97] glass-spring shrink-0"
+              >
+                {session.mode === 'guest' ? (
+                  <UserCheck className="w-3.5 h-3.5 text-[color:var(--accent-ai)] shrink-0" />
+                ) : (
+                  <span className="w-4 h-4 rounded-full bg-[color:var(--accent-primary)] text-white text-[9px] font-bold inline-flex items-center justify-center shrink-0">
+                    {session.name
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((w) => w[0]?.toUpperCase() ?? '')
+                      .join('') || 'U'}
+                  </span>
+                )}
+                <span className="hidden lg:inline max-w-[78px] truncate">
+                  {session.mode === 'guest' ? 'Guest' : session.name.split(' ')[0]}
+                </span>
+              </button>
+            </Tooltip>
+
+            {accountMenuOpen &&
+              typeof document !== 'undefined' &&
+              createPortal(
+                <div
+                  ref={accountMenuPopoverRef}
+                  role="menu"
+                  style={{ top: menuCoords.top, right: menuCoords.right }}
+                  className="fixed w-64 glass-panel p-3 space-y-2.5 z-[45] shadow-xl"
+                >
+                  <div className="flex items-start gap-2.5 pb-2 border-b border-[color:var(--border-hairline)]">
+                    <div className="w-8 h-8 rounded-[8px] bg-[color:var(--accent-tint)] text-[color:var(--accent-primary)] flex items-center justify-center shrink-0">
+                      {session.mode === 'guest' ? (
+                        <UserCheck className="w-4 h-4" />
+                      ) : (
+                        <UserRound className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[color:var(--text-primary)] truncate">
+                        {session.name}
+                      </div>
+                      <div className="text-[11px] text-[color:var(--text-secondary)] truncate">
+                        {session.email ?? 'Guest Workspace Session'}
+                      </div>
+                      <div className="text-[10px] text-[color:var(--text-muted)] truncate">
+                        {session.company}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const wasGuest = session.mode === 'guest';
+                      setAccountMenuOpen(false);
+                      signOut();
+                      pushToast(
+                        wasGuest ? 'Returned to Sign In screen.' : 'Signed out cleanly.',
+                        'info'
+                      );
+                    }}
+                    className="w-full h-8 px-2.5 rounded-[7px] bg-[color:var(--surface-control)] hover:bg-[color:var(--surface-control-hover)] border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-primary)] inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5 text-[#FF375F]" />
+                    <span>{session.mode === 'guest' ? 'Sign In / Create Account' : 'Sign Out'}</span>
+                  </button>
+                </div>,
+                document.body
+              )}
+          </div>
         )}
       </div>
     </header>

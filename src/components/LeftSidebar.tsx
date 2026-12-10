@@ -95,6 +95,7 @@ export const LeftSidebar: React.FC = () => {
   const [selectedBrand, setSelectedBrand] = useState<(typeof BRAND_FILTERS)[number]>('All');
   const [selectedType, setSelectedType] = useState<'All' | CameraType>('All');
   const [selectedMp, setSelectedMp] = useState<MpFilter>('All');
+  const [stqcOnly, setStqcOnly] = useState(false);
   const [sortBy, setSortBy] = useState<CatalogSort>('default');
   const [loadingPdf, setLoadingPdf] = useState(false);
 
@@ -275,6 +276,7 @@ export const LeftSidebar: React.FC = () => {
       if (selectedMp === '2MP' && mp > 3) return false;
       if (selectedMp === '4MP+' && (mp < 4 || mp >= 8)) return false;
       if (selectedMp === '8MP' && mp < 8) return false;
+      if (stqcOnly && !cam.tags.includes('stqc')) return false;
       if (!q) return true;
       const mpStr = formatMpTag(cam.resolutionW, cam.resolutionH).toLowerCase();
       return (
@@ -289,7 +291,7 @@ export const LeftSidebar: React.FC = () => {
     if (sortBy === 'price-asc') return [...list].sort((a, b) => a.priceINR - b.priceINR);
     if (sortBy === 'price-desc') return [...list].sort((a, b) => b.priceINR - a.priceINR);
     return list;
-  }, [searchQuery, selectedBrand, selectedType, selectedMp, sortBy]);
+  }, [searchQuery, selectedBrand, selectedType, selectedMp, stqcOnly, sortBy]);
 
   return (
     <div className="pointer-events-none fixed top-[64px] left-[10px] bottom-[10px] z-[20] flex items-start gap-2 select-none">
@@ -607,6 +609,19 @@ export const LeftSidebar: React.FC = () => {
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                aria-pressed={stqcOnly}
+                title="Filter MeitY STQC Certified CCTV Models"
+                onClick={() => setStqcOnly((v) => !v)}
+                className={`h-5 px-1.5 rounded-[5px] text-[9px] font-mono-cad font-semibold border cursor-pointer glass-spring shrink-0 ${
+                  stqcOnly
+                    ? 'bg-[#30D158]/18 text-[#30D158] border-[#30D158]/50'
+                    : 'bg-[color:var(--surface-solid)] text-[color:var(--text-muted)] border-[color:var(--border-hairline)] hover:text-[color:var(--text-primary)]'
+                }`}
+              >
+                STQC
+              </button>
               <select
                 aria-label="Sort cameras by price"
                 value={sortBy}
@@ -687,6 +702,11 @@ export const LeftSidebar: React.FC = () => {
                       {item.brand === 'Prama' && (
                         <span className="px-1 rounded bg-[#FF9F0A]/15 text-[#FF9F0A] border border-[#FF9F0A]/30">
                           India
+                        </span>
+                      )}
+                      {item.tags.includes('stqc') && (
+                        <span className="px-1 rounded bg-[#30D158]/15 text-[#30D158] border border-[#30D158]/35 font-semibold">
+                          STQC
                         </span>
                       )}
                     </span>

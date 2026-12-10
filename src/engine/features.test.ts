@@ -17,6 +17,7 @@ import {
   parseHpglPlotGeometry,
 } from './dxfLoader.ts';
 import { buildProjectBackupPayload, parseProjectBackupJson } from '../export/projectBackup.ts';
+import { useAuthStore } from '../store/useAuthStore.ts';
 import { useProjectStore } from '../store/useProjectStore.ts';
 import type { FloorPlan, WallSegment } from '../types/project.ts';
 
@@ -37,6 +38,16 @@ describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Stor
     }
     assert.ok(!brands.has('Uniview'), 'Uniview must be removed from catalog');
     assert.ok(!brands.has('Axis'), 'Axis must be removed from catalog');
+
+    const pramaModels = CAMERAS.filter((c) => c.brand === 'Prama');
+    const pramaStqcModels = pramaModels.filter((c) => c.tags.includes('stqc'));
+    assert.ok(pramaModels.length >= 34, `Expected >= 34 Prama models, found ${pramaModels.length}`);
+    assert.ok(pramaStqcModels.length >= 27, `Expected >= 27 Prama STQC models, found ${pramaStqcModels.length}`);
+    assert.ok(pramaStqcModels.some((c) => c.model === 'PT-NC361P1-WNMS(D2)'));
+    assert.ok(pramaStqcModels.some((c) => c.model === 'PT-NC367P1-WNRAM(D2)'));
+    assert.ok(pramaStqcModels.some((c) => c.model === 'PT-NC120D3-WNM(D2)'));
+    const uniqueIds = new Set(CAMERAS.map((c) => c.id));
+    assert.equal(uniqueIds.size, CAMERAS.length, 'Every camera catalog id must be unique');
 
     for (const cam of CAMERAS) {
       assert.ok(cam.sensorWidthMm > 0 && cam.sensorHeightMm > 0, `Invalid sensor on ${cam.id}`);
@@ -344,5 +355,47 @@ describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Stor
     assert.match(detectBinaryAutoCadFormat('sheet.dwfx', new Uint8Array([0x50, 0x4b, 0x03, 0x04])) ?? '', /\.dwfx/);
     assert.match(detectBinaryAutoCadFormat('model.dxb', new TextEncoder().encode('AutoCAD DXB 1.0')) ?? '', /\.dxb/);
     assert.equal(detectBinaryAutoCadFormat('plan.dxf', new TextEncoder().encode('  0\nSECTION\n')), null);
+  });
+
+  it('supports account registration, salted SHA-256 sign-in, guest session entry, and sign-out in useAuthStore', async () => {
+    const auth = useAuthStore.getState();
+    auth.signOut();
+    assert.equal(useAuthStore.getState().session, null);
+
+    // Guest session works with zero sign-up
+    const guest = auth.continueAsGuest();
+    assert.equal(guest.mode, 'guest');
+    assert.equal(useAuthStore.getState().session?.mode, 'guest');
+    auth.signOut();
+    assert.equal(useAuthStore.getState().session, null);
+
+    // Register a fresh integrator account with salted password hash (never stored plaintext)
+    const reg = await auth.register({
+      name: 'Karan Integrator',
+      company: 'Bharat Vision Systems',
+      email: 'karan@example.in',
+      password: 'SecurePass#2026',
+    });
+    assert.equal(reg.ok, true);
+    assert.equal(useAuthStore.getState().session?.mode, 'account');
+    assert.equal(useAuthStore.getState().session?.company, 'Bharat Vision Systems');
+    const saved = useAuthStore.getState().users.find((u) => u.email === 'karan@example.in');
+    assert.ok(saved && saved.passwordHash !== 'SecurePass#2026');
+
+    // Duplicate email rejected
+    const dup = await auth.register({
+      name: 'Duplicate',
+      email: 'karan@example.in',
+      password: 'AnotherPassword',
+    });
+    assert.equal(dup.ok, false);
+
+    // Wrong password rejected after sign-out, correct password succeeds
+    auth.signOut();
+    const wrong = await auth.signIn('karan@example.in', 'WrongPassword');
+    assert.equal(wrong.ok, false);
+    const valid = await auth.signIn('karan@example.in', 'SecurePass#2026');
+    assert.equal(valid.ok, true);
+    assert.equal(useAuthStore.getState().session?.name, 'Karan Integrator');
   });
 });

@@ -2,6 +2,7 @@ import React, { Component, Suspense, lazy, useEffect } from 'react';
 import { Designer2D } from '@/canvas2d/Designer2D';
 import { CalibrationModal } from '@/components/CalibrationModal';
 import { LeftSidebar } from '@/components/LeftSidebar';
+import { LoginPage } from '@/components/LoginPage';
 import { RightInspector } from '@/components/RightInspector';
 import { TopToolbar } from '@/components/TopToolbar';
 import { CommandPalette } from '@/components/ui/CommandPalette';
@@ -9,6 +10,7 @@ import { PermissionsModal } from '@/components/ui/PermissionsModal';
 import { ShortcutsModal } from '@/components/ui/ShortcutsModal';
 import { ToastContainer } from '@/components/ui/ToastContainer';
 import { useCadShortcuts } from '@/hooks/useCadShortcuts';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { resolveSystemTheme, useUiStore } from '@/store/useUiStore';
 
@@ -66,37 +68,18 @@ class ViewportErrorBoundary extends Component<
   }
 }
 
-export function App() {
+function AuthenticatedWorkspace() {
   useCadShortcuts();
 
   const activeMode = useProjectStore((s) => s.activeMode);
   const selection = useProjectStore((s) => s.selection);
 
-  const themeMode = useUiStore((s) => s.themeMode);
   const resolvedTheme = useUiStore((s) => s.resolvedTheme);
-  const setResolvedTheme = useUiStore((s) => s.setResolvedTheme);
   const zenMode = useUiStore((s) => s.zenMode);
   const inspectorOpen = useUiStore((s) => s.inspectorOpen);
   const setInspectorOpen = useUiStore((s) => s.setInspectorOpen);
   const setCatalogOpen = useUiStore((s) => s.setCatalogOpen);
   const activeWallMaterial = useUiStore((s) => s.activeWallMaterial);
-
-  // Apply Dark / Light / System theme onto <html> with crisp transition
-  useEffect(() => {
-    const syncTheme = () => {
-      const nextResolved = themeMode === 'system' ? resolveSystemTheme() : themeMode;
-      setResolvedTheme(nextResolved);
-      document.documentElement.setAttribute('data-theme', nextResolved);
-      document.documentElement.classList.toggle('dark', nextResolved === 'dark');
-    };
-    syncTheme();
-
-    if (themeMode !== 'system' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-color-scheme: light)');
-    const onChange = () => syncTheme();
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, [themeMode, setResolvedTheme]);
 
   // Responsive laptop ergonomics: auto-collapse wide catalog drawer below 1280px
   useEffect(() => {
@@ -149,12 +132,42 @@ export function App() {
       {activeMode !== 'bom' && !zenMode && <LeftSidebar />}
       {activeMode !== 'bom' && !zenMode && inspectorOpen && <RightInspector />}
 
-      {/* Modals, Command Palette & Toasts */}
-      <ToastContainer />
+      {/* Modals & Command Palette */}
       <CommandPalette />
       <ShortcutsModal />
       <PermissionsModal />
       <CalibrationModal />
+    </div>
+  );
+}
+
+export function App() {
+  const session = useAuthStore((s) => s.session);
+  const themeMode = useUiStore((s) => s.themeMode);
+  const resolvedTheme = useUiStore((s) => s.resolvedTheme);
+  const setResolvedTheme = useUiStore((s) => s.setResolvedTheme);
+
+  // Apply Dark / Light / System theme onto <html> with crisp transition across Login & Workspace
+  useEffect(() => {
+    const syncTheme = () => {
+      const nextResolved = themeMode === 'system' ? resolveSystemTheme() : themeMode;
+      setResolvedTheme(nextResolved);
+      document.documentElement.setAttribute('data-theme', nextResolved);
+      document.documentElement.classList.toggle('dark', nextResolved === 'dark');
+    };
+    syncTheme();
+
+    if (themeMode !== 'system' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = () => syncTheme();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [themeMode, setResolvedTheme]);
+
+  return (
+    <div data-theme={resolvedTheme} className="min-h-screen bg-[color:var(--canvas-bg)] text-[color:var(--text-primary)]">
+      {session ? <AuthenticatedWorkspace /> : <LoginPage />}
+      <ToastContainer />
     </div>
   );
 }
