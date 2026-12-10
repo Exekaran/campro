@@ -24,6 +24,12 @@ import { IconButtonWithTooltip } from '@/components/ui/IconButtonWithTooltip';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { CABLE_TYPES, CAMERAS } from '@/data/cameras';
 import { generateAutoPlaceCameras } from '@/engine/autoPlace';
+import {
+  FLOORPLAN_ACCEPT,
+  isAutoCadFileName,
+  isImageFileName,
+  renderDxfFloorPlan,
+} from '@/engine/dxfLoader';
 import { formatInr } from '@/engine/optics';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useUiStore } from '@/store/useUiStore';
@@ -99,12 +105,11 @@ export const LeftSidebar: React.FC = () => {
 
     const lowerName = file.name.toLowerCase();
     const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
-    const isCad = lowerName.endsWith('.dxf') || lowerName.endsWith('.dwg');
+    const isCad = isAutoCadFileName(file.name);
 
     if (isCad) {
       setLoadingPdf(true);
       try {
-        const { renderDxfFloorPlan } = await import('@/engine/dxfLoader');
         const rendered = await renderDxfFloorPlan(file);
         setPixelsPerMeter(rendered.pixelsPerMeter);
         setFloorPlan({
@@ -121,7 +126,7 @@ export const LeftSidebar: React.FC = () => {
         setActiveMode('2d');
         setActiveTool('select');
         pushToast(
-          `AutoCAD DXF "${file.name}" loaded (${importedCount} walls, 1m = ${rendered.pixelsPerMeter}px).`,
+          `AutoCAD "${file.name}" loaded (${importedCount} walls, 1m = ${rendered.pixelsPerMeter}px).`,
           'success'
         );
         window.setTimeout(() => window.dispatchEvent(new CustomEvent('drishti:fit-plan')), 60);
@@ -130,7 +135,10 @@ export const LeftSidebar: React.FC = () => {
         if (msg.startsWith('BINARY_DWG:')) {
           pushToast(msg.replace('BINARY_DWG:', '').trim(), 'warning');
         } else {
-          pushToast(`Failed to parse AutoCAD DXF "${file.name}". Check ASCII DXF entities.`, 'warning');
+          pushToast(
+            `Failed to parse CAD file "${file.name}". Export as ASCII DXF (.dxf) or HPGL (.plt) and retry.`,
+            'warning'
+          );
         }
       } finally {
         setLoadingPdf(false);
@@ -163,6 +171,14 @@ export const LeftSidebar: React.FC = () => {
       } finally {
         setLoadingPdf(false);
       }
+      return;
+    }
+
+    if (!isImageFileName(file.name, file.type)) {
+      pushToast(
+        `Unsupported file "${file.name}". Use PDF, AutoCAD (.dxf/.plt/.dwg/.dwt/.dws/.dxb/.dwf/.dwfx/.sv$/.bak), PNG, JPG, WebP, or SVG.`,
+        'warning'
+      );
       return;
     }
 
@@ -244,7 +260,7 @@ export const LeftSidebar: React.FC = () => {
       id: 'upload-plan',
       label: loadingPdf ? 'Loading Plan...' : 'Upload Floor Plan',
       shortcut: 'U',
-      description: 'Import PDF, AutoCAD DXF (.dxf), PNG, JPG, or WebP blueprint',
+      description: 'Import PDF, AutoCAD (.dxf, .plt, .hpgl, .dwg, .dwt, .dws, .dxb, .dwf, .sv$, .bak), PNG, JPG, WebP, or SVG',
       icon: ImagePlus,
       action: () => fileInputRef.current?.click(),
     },
@@ -281,7 +297,7 @@ export const LeftSidebar: React.FC = () => {
         id="drishti-floorplan-input"
         ref={fileInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf,.pdf,application/dxf,.dxf,.dwg"
+        accept={FLOORPLAN_ACCEPT}
         onChange={handleFloorPlanFile}
         className="hidden"
       />

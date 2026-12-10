@@ -7,7 +7,15 @@ import { calculateProjectBom } from './bom.ts';
 import { evaluateCableRunCompliance, evaluateTargetPpm } from './optics.ts';
 import { buildBomCsvString } from '../export/csvExport.ts';
 import { buildProjectDxfString } from '../export/dxfExport.ts';
-import { isBinaryDwgHeader, parseAsciiDxfGeometry } from './dxfLoader.ts';
+import {
+  AUTOCAD_EXTENSIONS,
+  detectBinaryAutoCadFormat,
+  FLOORPLAN_ACCEPT,
+  isAutoCadFileName,
+  isBinaryDwgHeader,
+  parseAsciiDxfGeometry,
+  parseHpglPlotGeometry,
+} from './dxfLoader.ts';
 import { buildProjectBackupPayload, parseProjectBackupJson } from '../export/projectBackup.ts';
 import { useProjectStore } from '../store/useProjectStore.ts';
 import type { FloorPlan, WallSegment } from '../types/project.ts';
@@ -311,5 +319,30 @@ describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Stor
     assert.ok(customCableLine);
     assert.equal(customCableLine.rate, 99);
     assert.ok(customBom.subtotal > baseBom.subtotal);
+  });
+
+  it('recognizes all AutoCAD extensions, parses HPGL plot (.plt) geometry, and identifies binary CAD containers', () => {
+    for (const ext of AUTOCAD_EXTENSIONS) {
+      assert.ok(FLOORPLAN_ACCEPT.includes(ext), `Expected FLOORPLAN_ACCEPT to include ${ext}`);
+      assert.equal(isAutoCadFileName(`site-plan${ext}`), true, `Expected isAutoCadFileName for ${ext}`);
+      assert.equal(isAutoCadFileName(`SITE-PLAN${ext.toUpperCase()}`), true);
+    }
+    assert.equal(isAutoCadFileName('office-plan.pdf'), false);
+
+    // HPGL Plot (.plt) vector commands (PU/PD/PA/PR/SP) parse directly into walls
+    const hpgl = 'IN;SP1;PU0,0;PD10000,0,10000,6000,0,6000,0,0;SP3;PU4000,0;PD6000,0;PU;';
+    const parsedPlt = parseHpglPlotGeometry(hpgl);
+    assert.equal(parsedPlt.walls.length, 5);
+    assert.ok(parsedPlt.walls.some((w) => w.material === 'glass' && w.blocksFov === false));
+
+    // Binary AutoCAD signature checks (.dwg, .dwt, .dws, .sv$, .bak, .dxb, .dwf, .dwfx)
+    const ac10 = new Uint8Array([0x41, 0x43, 0x31, 0x30, 0x33, 0x32]);
+    assert.match(detectBinaryAutoCadFormat('plan.dwt', ac10) ?? '', /\.dwt/);
+    assert.match(detectBinaryAutoCadFormat('stds.dws', ac10) ?? '', /\.dws/);
+    assert.match(detectBinaryAutoCadFormat('auto.sv$', ac10) ?? '', /\.sv\$/);
+    assert.match(detectBinaryAutoCadFormat('backup.bak', ac10) ?? '', /\.bak/);
+    assert.match(detectBinaryAutoCadFormat('sheet.dwfx', new Uint8Array([0x50, 0x4b, 0x03, 0x04])) ?? '', /\.dwfx/);
+    assert.match(detectBinaryAutoCadFormat('model.dxb', new TextEncoder().encode('AutoCAD DXB 1.0')) ?? '', /\.dxb/);
+    assert.equal(detectBinaryAutoCadFormat('plan.dxf', new TextEncoder().encode('  0\nSECTION\n')), null);
   });
 });

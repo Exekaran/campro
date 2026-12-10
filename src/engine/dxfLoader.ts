@@ -31,6 +31,34 @@ export interface RenderedDxfPlan extends ParsedDxfGeometry {
   imageUrl: string;
 }
 
+export const AUTOCAD_EXTENSIONS = [
+  '.dxf',
+  '.dwg',
+  '.dwt',
+  '.dws',
+  '.dxb',
+  '.dwf',
+  '.dwfx',
+  '.plt',
+  '.hpgl',
+  '.hpg',
+  '.sv$',
+  '.bak',
+] as const;
+
+export const FLOORPLAN_ACCEPT =
+  'image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg,application/pdf,.pdf,application/dxf,application/x-dxf,.dxf,.dwg,.dwt,.dws,.dxb,.dwf,.dwfx,.plt,.hpgl,.hpg,.sv$,.bak';
+
+export function isAutoCadFileName(fileName: string): boolean {
+  const lower = fileName.trim().toLowerCase();
+  return AUTOCAD_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+export function isImageFileName(fileName: string, mimeType = ''): boolean {
+  if (mimeType.startsWith('image/')) return true;
+  return /\.(png|jpe?g|webp|svg|bmp)$/i.test(fileName.trim());
+}
+
 function classifyWallMaterial(layerName: string): WallMaterial {
   const upper = layerName.toUpperCase();
   if (/GLASS|GLAZ|WINDOW|CURTAIN|DOOR/.test(upper)) return 'glass';
@@ -250,6 +278,15 @@ export function parseAsciiDxfGeometry(dxfText: string): ParsedDxfGeometry {
     i++;
   }
 
+  return normalizeCadLinesToGeometry(lines, circles, insunits);
+}
+
+function normalizeCadLinesToGeometry(
+  lines: DxfLine[],
+  circles: DxfCircle[],
+  insunits: number | null,
+  explicitUnitScaleToMeters?: number
+): ParsedDxfGeometry {
   const xs: number[] = [];
   const ys: number[] = [];
   for (const l of lines) {
@@ -262,7 +299,7 @@ export function parseAsciiDxfGeometry(dxfText: string): ParsedDxfGeometry {
   }
 
   if (xs.length === 0 || ys.length === 0) {
-    throw new Error('No vector LINE, LWPOLYLINE, ARC, or CIRCLE entities found in DXF.');
+    throw new Error('No vector geometry entities found in CAD file.');
   }
 
   const minX = Math.min(...xs);
@@ -272,7 +309,8 @@ export function parseAsciiDxfGeometry(dxfText: string): ParsedDxfGeometry {
 
   const rawSpanX = Math.max(1e-3, maxX - minX);
   const rawSpanY = Math.max(1e-3, maxY - minY);
-  const unitScaleToMeters = insunitsToMeters(insunits, Math.max(rawSpanX, rawSpanY));
+  const unitScaleToMeters =
+    explicitUnitScaleToMeters ?? insunitsToMeters(insunits, Math.max(rawSpanX, rawSpanY));
 
   const spanMetersX = Math.max(1, rawSpanX * unitScaleToMeters);
   const spanMetersY = Math.max(1, rawSpanY * unitScaleToMeters);
@@ -287,7 +325,7 @@ export function parseAsciiDxfGeometry(dxfText: string): ParsedDxfGeometry {
   const originY = 120;
   const toPxX = (rawX: number) =>
     originX + (rawX - minX) * unitScaleToMeters * targetPxPerMeter;
-  // Flip DXF +Y (North) to canvas +Y (South)
+  // Flip CAD +Y (North) to canvas +Y (South)
   const toPxY = (rawY: number) =>
     originY + (maxY - rawY) * unitScaleToMeters * targetPxPerMeter;
 
@@ -326,6 +364,75 @@ export function parseAsciiDxfGeometry(dxfText: string): ParsedDxfGeometry {
 }
 
 /**
+ * Parses AutoCAD HPGL plotter files (.plt / .hpgl / .hpg) using PU/PD/PA/PR pen commands.
+ * Standard HPGL resolution is 40 plotter units per mm (~1016 DPI); scales proportionally to site spans.
+ */
+export function parseHpglPlotGeometry(hpglText: string): ParsedDxfGeometry {
+  const tokens = hpglText.split(/[;\r\n]+/).map((t) => t.trim()).filter(Boolean);
+  const lines: DxfLine[] = [];
+  let penDown = false;
+  let relativeMode = false;
+  let curX = 0;
+  let curY = 0;
+  let layer = 'A-WALL';
+
+  for (const raw of tokens) {
+    const cmd = raw.slice(0, 2).toUpperCase();
+    const rest = raw.slice(2).trim();
+    if (cmd === 'IN' || cmd === 'DF') {
+      penDown = false;
+      relativeMode = false;
+      curX = 0;
+      curY = 0;
+      continue;
+    }
+    if (cmd === 'SP') {
+      const penNum = Number.parseInt(rest, 10) || 1;
+      layer = penNum === 3 ? 'A-GLASS' : `PEN-${penNum}`;
+      continue;
+    }
+    if (cmd === 'PR') {
+      relativeMode = true;
+    } else if (cmd === 'PA') {
+      relativeMode = false;
+    } else if (cmd === 'PU') {
+      penDown = false;
+    } else if (cmd === 'PD') {
+      penDown = true;
+    } else {
+      continue;
+    }
+
+    if (!rest) continue;
+    const nums = rest
+      .split(/[\s,]+/)
+      .map((s) => Number.parseFloat(s))
+      .filter((n) => !Number.isNaN(n));
+
+    for (let idx = 0; idx + 1 < nums.length; idx += 2) {
+      const nx = relativeMode ? curX + nums[idx] : nums[idx];
+      const ny = relativeMode ? curY + nums[idx + 1] : nums[idx + 1];
+      if (penDown && Math.hypot(nx - curX, ny - curY) > 1e-3) {
+        lines.push({ x1: curX, y1: curY, x2: nx, y2: ny, layer });
+      }
+      curX = nx;
+      curY = ny;
+    }
+  }
+
+  // Standard architectural plot scales vary (e.g. 1:100 plot @ 40 units/mm = 0.0025 m/unit);
+  // pick a clean building-sized scale factor so 10,000 plot units ~ 12m building
+  const xs = lines.flatMap((l) => [l.x1, l.x2]);
+  const ys = lines.flatMap((l) => [l.y1, l.y2]);
+  const rawMaxSpan =
+    xs.length > 0 && ys.length > 0
+      ? Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys))
+      : 10000;
+  const inferredUnitToMeters = 16 / Math.max(1, rawMaxSpan);
+  return normalizeCadLinesToGeometry(lines, [], null, inferredUnitToMeters);
+}
+
+/**
  * Checks whether an uploaded file starts with Autodesk binary DWG magic bytes ("AC10...").
  */
 export function isBinaryDwgHeader(bytes: Uint8Array): boolean {
@@ -335,21 +442,64 @@ export function isBinaryDwgHeader(bytes: Uint8Array): boolean {
 }
 
 /**
- * Parses a DXF File in the browser, extracting walls AND rendering a crisp CAD blueprint image.
+ * Detects binary AutoCAD formats (.dwg, .dwt, .dws, .sv$, .bak, .dxb, .dwf, .dwfx, binary .dxf)
+ * and returns the format label when binary, or null if ASCII-parseable.
+ */
+export function detectBinaryAutoCadFormat(fileName: string, bytes: Uint8Array): string | null {
+  const lower = fileName.trim().toLowerCase();
+  const asciiHead = String.fromCharCode(...Array.from(bytes.slice(0, 24)));
+
+  if (isBinaryDwgHeader(bytes)) {
+    if (lower.endsWith('.dwt')) return 'AutoCAD Drawing Template (.dwt)';
+    if (lower.endsWith('.dws')) return 'AutoCAD Drawing Standards (.dws)';
+    if (lower.endsWith('.sv$')) return 'AutoCAD Autosave Drawing (.sv$)';
+    if (lower.endsWith('.bak')) return 'AutoCAD Drawing Backup (.bak)';
+    return 'AutoCAD Binary Drawing (.dwg)';
+  }
+  if (asciiHead.startsWith('AutoCAD Binary DXF')) {
+    return 'Binary DXF (.dxf)';
+  }
+  if (asciiHead.startsWith('AutoCAD DXB') || lower.endsWith('.dxb')) {
+    return 'AutoCAD Binary Exchange (.dxb)';
+  }
+  if (
+    asciiHead.startsWith('(DWF') ||
+    (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04 && (lower.endsWith('.dwf') || lower.endsWith('.dwfx'))) ||
+    lower.endsWith('.dwf') ||
+    lower.endsWith('.dwfx')
+  ) {
+    return lower.endsWith('.dwfx') ? 'AutoCAD DWFx Package (.dwfx)' : 'AutoCAD Design Web Format (.dwf)';
+  }
+  if (lower.endsWith('.dwg')) {
+    return 'AutoCAD Binary Drawing (.dwg)';
+  }
+  return null;
+}
+
+/**
+ * Parses an AutoCAD DXF or HPGL Plot (.plt/.hpgl/.hpg) File in the browser,
+ * extracting architectural walls AND rendering a crisp CAD blueprint image.
  */
 export async function renderDxfFloorPlan(file: File): Promise<RenderedDxfPlan> {
-  const lower = file.name.toLowerCase();
+  const lower = file.name.trim().toLowerCase();
   const buf = await file.arrayBuffer();
   const bytes = new Uint8Array(buf);
 
-  if (lower.endsWith('.dwg') || isBinaryDwgHeader(bytes)) {
+  const binaryLabel = detectBinaryAutoCadFormat(file.name, bytes);
+  if (binaryLabel) {
     throw new Error(
-      'BINARY_DWG: Proprietary binary .dwg cannot be parsed directly in browser — in AutoCAD choose Save As -> AutoCAD ASCII DXF (.dxf) and upload the .dxf file.'
+      `BINARY_DWG: ${binaryLabel} is binary/packaged — in AutoCAD choose Save As -> AutoCAD ASCII DXF (.dxf) or Plot -> HPGL (.plt) / PDF to import vector walls directly.`
     );
   }
 
   const text = new TextDecoder('utf-8').decode(bytes);
-  const parsed = parseAsciiDxfGeometry(text);
+  const isHpgl =
+    lower.endsWith('.plt') ||
+    lower.endsWith('.hpgl') ||
+    lower.endsWith('.hpg') ||
+    (!text.includes('SECTION') && /(?:^|[;\r\n])\s*(?:IN|PU|PD|PA|PR)\b/i.test(text.slice(0, 600)));
+
+  const parsed = isHpgl ? parseHpglPlotGeometry(text) : parseAsciiDxfGeometry(text);
 
   const scaleCanvas = 2;
   const canvasW = Math.min(2600, Math.max(400, parsed.width * scaleCanvas));
