@@ -8,6 +8,7 @@ import {
   Crosshair,
   Layers,
   Loader2,
+  LocateFixed,
   MapPin,
   Search,
 } from 'lucide-react';
@@ -80,6 +81,7 @@ function buildSectorLatLngs(
 
 export const SatellitePlanner: React.FC = () => {
   const mapStageRef = useRef<HTMLDivElement | null>(null);
+  const setPermissionsModalOpen = useUiStore((s) => s.setPermissionsModalOpen);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const overlayLayerRef = useRef<L.LayerGroup | null>(null);
@@ -847,8 +849,39 @@ export const SatellitePlanner: React.FC = () => {
             )}
           </div>
 
-          {/* Action Buttons: Place Camera, Import Buildings, Capture Snapshot, Tile Mode */}
+          {/* Action Buttons: Place Camera, My GPS, Import Buildings, Capture Snapshot, Tile Mode */}
           <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+            <Tooltip
+              label="Locate My Site (GPS)"
+              description="Center satellite map onto your live GPS coordinates"
+              placement="bottom"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (!('geolocation' in navigator)) {
+                    showToast('GPS location is unavailable in this browser.');
+                    return;
+                  }
+                  navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                      moveSiteTo(pos.coords.latitude, pos.coords.longitude, 19);
+                      showToast('Centered map on your current GPS location.');
+                    },
+                    () => {
+                      setPermissionsModalOpen(true);
+                      showToast('Please allow Location permission to use GPS lookup.');
+                    },
+                    { enableHighAccuracy: true, timeout: 7000 }
+                  );
+                }}
+                className="h-8 flex items-center gap-1.5 px-2.5 rounded-[8px] text-[11px] font-medium glass-panel hover:bg-[color:var(--surface-control-hover)] text-[color:var(--accent-ai)] cursor-pointer"
+              >
+                <LocateFixed className="w-3.5 h-3.5" />
+                <span>My GPS</span>
+              </button>
+            </Tooltip>
+
             <Tooltip
               label={placeMode ? 'Cancel Camera Placement' : 'Place Camera on Map'}
               description="Click anywhere on the satellite view to drop the active camera model"

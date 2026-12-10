@@ -18,6 +18,7 @@ import {
   Pencil,
   ReceiptIndianRupee,
   Redo2,
+  ShieldCheck,
   Sparkles,
   Sun,
   Tag,
@@ -76,6 +77,7 @@ export const TopToolbar: React.FC = () => {
   const toggleInspectorOpen = useUiStore((s) => s.toggleInspectorOpen);
   const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen);
   const setShortcutsModalOpen = useUiStore((s) => s.setShortcutsModalOpen);
+  const setPermissionsModalOpen = useUiStore((s) => s.setPermissionsModalOpen);
   const pushToast = useUiStore((s) => s.pushToast);
 
   const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -261,6 +263,16 @@ export const TopToolbar: React.FC = () => {
           onClick={() => setShortcutsModalOpen(true)}
         >
           <HelpCircle className="w-3.5 h-3.5" />
+        </IconButtonWithTooltip>
+
+        {/* Browser Permissions & GPS Setup */}
+        <IconButtonWithTooltip
+          label="App Permissions & GPS"
+          description="Allow Location (GPS), Persistent Storage & Clipboard permissions"
+          size="sm"
+          onClick={() => setPermissionsModalOpen(true)}
+        >
+          <ShieldCheck className="w-3.5 h-3.5 text-[#30D158]" />
         </IconButtonWithTooltip>
 
         {/* Undo / Redo */}

@@ -18,6 +18,7 @@ export function useCadShortcuts(): void {
   const commandPaletteOpen = useUiStore((s) => s.commandPaletteOpen);
   const shortcutsModalOpen = useUiStore((s) => s.shortcutsModalOpen);
   const setShortcutsModalOpen = useUiStore((s) => s.setShortcutsModalOpen);
+  const permissionsModalOpen = useUiStore((s) => s.permissionsModalOpen);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -30,7 +31,7 @@ export function useCadShortcuts(): void {
         return;
       }
 
-      if (commandPaletteOpen || shortcutsModalOpen) return;
+      if (commandPaletteOpen || shortcutsModalOpen || permissionsModalOpen) return;
 
       const target = e.target as HTMLElement | null;
       const isEditingText =
@@ -171,5 +172,6 @@ export function useCadShortcuts(): void {
     commandPaletteOpen,
     shortcutsModalOpen,
     setShortcutsModalOpen,
+    permissionsModalOpen,
   ]);
 }

@@ -19,6 +19,7 @@ import {
   Route,
   Scaling,
   Search,
+  ShieldCheck,
   Sparkles,
   Square,
   Sun,
@@ -60,6 +61,7 @@ export const CommandPalette: React.FC = () => {
   const open = useUiStore((s) => s.commandPaletteOpen);
   const setOpen = useUiStore((s) => s.setCommandPaletteOpen);
   const setShortcutsModalOpen = useUiStore((s) => s.setShortcutsModalOpen);
+  const setPermissionsModalOpen = useUiStore((s) => s.setPermissionsModalOpen);
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
   const toggleCoverageHeatmap = useUiStore((s) => s.toggleCoverageHeatmap);
   const setThemeMode = useUiStore((s) => s.setThemeMode);
@@ -359,6 +361,15 @@ export const CommandPalette: React.FC = () => {
         run: () => setShortcutsModalOpen(true),
       },
       {
+        id: 'act-app-permissions',
+        category: 'Action',
+        title: 'Manage App Permissions (GPS & Storage)',
+        subtitle: 'Allow Location GPS, Offline Persistent Storage & Clipboard permissions',
+        keywords: 'permissions allow location gps storage browser setup',
+        icon: ShieldCheck,
+        run: () => setPermissionsModalOpen(true),
+      },
+      {
         id: 'act-export-json',
         category: 'Action',
         title: 'Export Project (.json)',
@@ -394,6 +405,7 @@ export const CommandPalette: React.FC = () => {
     setActiveCatalogId,
     toggleZenMode,
     setShortcutsModalOpen,
+    setPermissionsModalOpen,
     toggleCoverageHeatmap,
     autoRouteCablesToNvr,
     setThemeMode,

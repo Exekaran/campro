@@ -20,6 +20,7 @@ interface UiState {
   zenMode: boolean;
   commandPaletteOpen: boolean;
   shortcutsModalOpen: boolean;
+  permissionsModalOpen: boolean;
   activeWallMaterial: WallMaterial;
   toasts: ToastItem[];
 
@@ -35,6 +36,7 @@ interface UiState {
   toggleZenMode: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setShortcutsModalOpen: (open: boolean) => void;
+  setPermissionsModalOpen: (open: boolean) => void;
   setActiveWallMaterial: (mat: WallMaterial) => void;
   pushToast: (message: string, tone?: ToastItem['tone']) => void;
   dismissToast: (id: string) => void;
@@ -62,6 +64,15 @@ export function getSafeViewportInsets(opts: {
   };
 }
 
+function isPermissionsReviewed(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem('drishti-perm-reviewed-v1') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export const useUiStore = create<UiState>()(
   persist(
     (set, get) => ({
@@ -74,6 +85,7 @@ export const useUiStore = create<UiState>()(
       zenMode: false,
       commandPaletteOpen: false,
       shortcutsModalOpen: false,
+      permissionsModalOpen: !isPermissionsReviewed(),
       activeWallMaterial: 'brick',
       toasts: [],
 
@@ -101,6 +113,16 @@ export const useUiStore = create<UiState>()(
 
       setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
       setShortcutsModalOpen: (shortcutsModalOpen) => set({ shortcutsModalOpen }),
+      setPermissionsModalOpen: (permissionsModalOpen) => {
+        if (!permissionsModalOpen && typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem('drishti-perm-reviewed-v1', '1');
+          } catch {
+            // Ignore private-browsing storage write restrictions
+          }
+        }
+        set({ permissionsModalOpen });
+      },
       setActiveWallMaterial: (activeWallMaterial) => set({ activeWallMaterial }),
 
       pushToast: (message, tone = 'info') => {
