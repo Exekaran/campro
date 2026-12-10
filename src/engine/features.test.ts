@@ -12,12 +12,22 @@ import { useProjectStore } from '../store/useProjectStore.ts';
 import type { FloorPlan, WallSegment } from '../types/project.ts';
 
 describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Store)', () => {
-  it('validates 34 Indian CCTV catalog models and all required datasheet metrics', () => {
-    assert.ok(CAMERAS.length >= 30, `Expected >= 30 camera models, found ${CAMERAS.length}`);
-    const brands = new Set(CAMERAS.map((c) => c.brand));
-    for (const expectedBrand of ['Hikvision', 'CP Plus', 'Dahua', 'Uniview', 'Axis'] as const) {
+  it('validates 43+ Indian CCTV catalog models (Prama India + OEMs, without Uniview/Axis) and specs', () => {
+    assert.ok(CAMERAS.length >= 40, `Expected >= 40 camera models, found ${CAMERAS.length}`);
+    const brands = new Set<string>(CAMERAS.map((c) => c.brand));
+    for (const expectedBrand of [
+      'Prama',
+      'Hikvision',
+      'CP Plus',
+      'Dahua',
+      'Honeywell',
+      'TP-Link VIGI',
+      'Tiandy',
+    ] as const) {
       assert.ok(brands.has(expectedBrand), `Missing brand ${expectedBrand}`);
     }
+    assert.ok(!brands.has('Uniview'), 'Uniview must be removed from catalog');
+    assert.ok(!brands.has('Axis'), 'Axis must be removed from catalog');
 
     for (const cam of CAMERAS) {
       assert.ok(cam.sensorWidthMm > 0 && cam.sensorHeightMm > 0, `Invalid sensor on ${cam.id}`);

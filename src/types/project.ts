@@ -14,7 +14,14 @@ export type CadTool =
 
 export type CameraType = 'Bullet' | 'Dome' | 'PTZ';
 
-export type CameraBrand = 'Hikvision' | 'CP Plus' | 'Dahua' | 'Uniview' | 'Axis';
+export type CameraBrand =
+  | 'Prama'
+  | 'Hikvision'
+  | 'CP Plus'
+  | 'Dahua'
+  | 'Honeywell'
+  | 'TP-Link VIGI'
+  | 'Tiandy';
 
 export type WallMaterial = 'concrete' | 'brick' | 'drywall' | 'glass';
 

@@ -28,8 +28,19 @@ import { useProjectStore } from '@/store/useProjectStore';
 import { useUiStore } from '@/store/useUiStore';
 import type { CadTool, CameraType, WallMaterial } from '@/types/project';
 
-const BRAND_FILTERS = ['All', 'Hikvision', 'CP Plus', 'Dahua', 'Uniview', 'Axis'] as const;
+const BRAND_FILTERS = [
+  'All',
+  'Prama',
+  'Hikvision',
+  'CP Plus',
+  'Dahua',
+  'Honeywell',
+  'TP-Link VIGI',
+  'Tiandy',
+] as const;
 const TYPE_FILTERS: Array<'All' | CameraType> = ['All', 'Bullet', 'Dome', 'PTZ'];
+type MpFilter = 'All' | '2MP' | '4MP+' | '8MP';
+type CatalogSort = 'default' | 'price-asc' | 'price-desc';
 
 const TYPE_ICON: Record<CameraType, React.ComponentType<{ className?: string }>> = {
   Bullet: Video,
@@ -72,6 +83,8 @@ export const LeftSidebar: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBrand, setSelectedBrand] = useState<(typeof BRAND_FILTERS)[number]>('All');
   const [selectedType, setSelectedType] = useState<'All' | CameraType>('All');
+  const [selectedMp, setSelectedMp] = useState<MpFilter>('All');
+  const [sortBy, setSortBy] = useState<CatalogSort>('default');
   const [loadingPdf, setLoadingPdf] = useState(false);
 
   const handleFloorPlanFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -196,9 +209,13 @@ export const LeftSidebar: React.FC = () => {
 
   const filteredCatalog = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return CAMERAS.filter((cam) => {
+    const list = CAMERAS.filter((cam) => {
       if (selectedBrand !== 'All' && cam.brand !== selectedBrand) return false;
       if (selectedType !== 'All' && cam.type !== selectedType) return false;
+      const mp = Math.round((cam.resolutionW * cam.resolutionH) / 1_000_000);
+      if (selectedMp === '2MP' && mp > 3) return false;
+      if (selectedMp === '4MP+' && (mp < 4 || mp >= 8)) return false;
+      if (selectedMp === '8MP' && mp < 8) return false;
       if (!q) return true;
       const mpStr = formatMpTag(cam.resolutionW, cam.resolutionH).toLowerCase();
       return (
@@ -210,7 +227,10 @@ export const LeftSidebar: React.FC = () => {
         cam.tags.some((t) => t.includes(q))
       );
     });
-  }, [searchQuery, selectedBrand, selectedType]);
+    if (sortBy === 'price-asc') return [...list].sort((a, b) => a.priceINR - b.priceINR);
+    if (sortBy === 'price-desc') return [...list].sort((a, b) => b.priceINR - a.priceINR);
+    return list;
+  }, [searchQuery, selectedBrand, selectedType, selectedMp, sortBy]);
 
   return (
     <div className="pointer-events-none fixed top-[64px] left-[10px] bottom-[10px] z-[20] flex items-start gap-2 select-none">
@@ -280,7 +300,7 @@ export const LeftSidebar: React.FC = () => {
 
         <IconButtonWithTooltip
           label={catalogOpen ? 'Hide Camera Catalog' : 'Open Camera Catalog'}
-          description="Browse 34+ Hikvision, CP Plus, Dahua & Axis models"
+          description="Browse 43+ Prama India, Hikvision, CP Plus, Dahua, Honeywell & more"
           active={catalogOpen}
           placement="right"
           size="md"
@@ -410,7 +430,7 @@ export const LeftSidebar: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search Hikvision, CP Plus..."
+                placeholder="Search Prama, Hikvision, CP Plus..."
                 className="w-full h-8 bg-[color:var(--surface-control)] border border-[color:var(--border-hairline)] rounded-[8px] pl-8 pr-7 text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:border-[color:var(--accent-primary)]"
               />
               {searchQuery && (
@@ -458,6 +478,35 @@ export const LeftSidebar: React.FC = () => {
                   {t}
                 </button>
               ))}
+            </div>
+
+            <div className="flex items-center gap-1">
+              <div className="grid grid-cols-4 gap-1 flex-1">
+                {(['All', '2MP', '4MP+', '8MP'] as MpFilter[]).map((mpOpt) => (
+                  <button
+                    key={mpOpt}
+                    type="button"
+                    onClick={() => setSelectedMp(mpOpt)}
+                    className={`h-5 rounded-[5px] text-[9px] font-mono-cad font-medium border cursor-pointer glass-spring ${
+                      selectedMp === mpOpt
+                        ? 'bg-[color:var(--accent-tint)] text-[color:var(--accent-primary)] border-[color:var(--accent-primary)]/45'
+                        : 'bg-[color:var(--surface-solid)] text-[color:var(--text-muted)] border-[color:var(--border-hairline)] hover:text-[color:var(--text-primary)]'
+                    }`}
+                  >
+                    {mpOpt}
+                  </button>
+                ))}
+              </div>
+              <select
+                aria-label="Sort cameras by price"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as CatalogSort)}
+                className="h-5 px-1 rounded-[5px] bg-[color:var(--surface-solid)] border border-[color:var(--border-hairline)] text-[9px] font-mono-cad text-[color:var(--text-secondary)] cursor-pointer"
+              >
+                <option value="default">Sort</option>
+                <option value="price-asc">₹ Low</option>
+                <option value="price-desc">₹ High</option>
+              </select>
             </div>
           </div>
 
@@ -523,7 +572,14 @@ export const LeftSidebar: React.FC = () => {
                     <span className="font-semibold text-[#30D158]">{formatInr(item.priceINR)}</span>
                   </div>
                   <div className="mt-1 flex items-center justify-between text-[9px] font-mono-cad text-[color:var(--text-muted)]">
-                    <span>{item.ipRating}</span>
+                    <span className="flex items-center gap-1">
+                      <span>{item.ipRating}</span>
+                      {item.brand === 'Prama' && (
+                        <span className="px-1 rounded bg-[#FF9F0A]/15 text-[#FF9F0A] border border-[#FF9F0A]/30">
+                          India
+                        </span>
+                      )}
+                    </span>
                     <span>PoE {item.powerWatts.toFixed(1)}W • IR {item.irRangeM}m</span>
                   </div>
                 </div>

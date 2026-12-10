@@ -345,11 +345,21 @@ export const RightInspector: React.FC = () => {
                 }}
                 className="w-full h-8 bg-[color:var(--surface-control)] border border-[color:var(--border-hairline)] rounded-[8px] px-2 text-xs text-[color:var(--text-primary)] focus:border-[color:var(--accent-primary)]"
               >
-                {CAMERAS.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.brand} — {c.model} ({formatInr(c.priceINR)})
-                  </option>
-                ))}
+                {(['Prama', 'Hikvision', 'CP Plus', 'Dahua', 'Honeywell', 'TP-Link VIGI', 'Tiandy'] as const).map(
+                  (brandGroup) => {
+                    const groupItems = CAMERAS.filter((c) => c.brand === brandGroup);
+                    if (groupItems.length === 0) return null;
+                    return (
+                      <optgroup key={brandGroup} label={brandGroup === 'Prama' ? 'Prama India' : brandGroup}>
+                        {groupItems.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.model} — {c.type} ({formatInr(c.priceINR)})
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  }
+                )}
               </select>
               {(() => {
                 const catalogSpec = CAMERAS.find((c) => c.id === selectedCamera.catalogId);
