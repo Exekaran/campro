@@ -21,27 +21,46 @@ import type {
 const MAX_HISTORY = 50;
 const STORAGE_KEY = 'drishti-cctv-cad-project-v3';
 
+/**
+ * Controls which authenticated user owns local project persistence.
+ * `null` (Guest mode or signed out) completely disables all disk reads/writes
+ * so guest work is never persisted or leaked across sessions.
+ */
+let activePersistenceStorageKey: string | null = null;
+const pendingFlushCancels = new Set<() => void>();
+
+export function setProjectPersistenceOwner(userId: string | null): void {
+  for (const cancel of pendingFlushCancels) {
+    cancel();
+  }
+  activePersistenceStorageKey = userId ? `${STORAGE_KEY}:user:${userId}` : null;
+}
+
+export function getProjectPersistenceOwnerKey(): string | null {
+  return activePersistenceStorageKey;
+}
+
 const safeLocalStorage: StateStorage = {
-  getItem: (name) => {
-    if (typeof window === 'undefined') return null;
+  getItem: () => {
+    if (typeof window === 'undefined' || !activePersistenceStorageKey) return null;
     try {
-      return window.localStorage.getItem(name);
+      return window.localStorage.getItem(activePersistenceStorageKey);
     } catch {
       return null;
     }
   },
-  setItem: (name, value) => {
-    if (typeof window === 'undefined') return;
+  setItem: (_name, value) => {
+    if (typeof window === 'undefined' || !activePersistenceStorageKey) return;
     try {
-      window.localStorage.setItem(name, value);
+      window.localStorage.setItem(activePersistenceStorageKey, value);
     } catch {
       // Ignore storage quota errors (e.g., very large embedded floor plan data URLs)
     }
   },
-  removeItem: (name) => {
-    if (typeof window === 'undefined') return;
+  removeItem: () => {
+    if (typeof window === 'undefined' || !activePersistenceStorageKey) return;
     try {
-      window.localStorage.removeItem(name);
+      window.localStorage.removeItem(activePersistenceStorageKey);
     } catch {
       // Ignore removal errors
     }
@@ -64,10 +83,23 @@ function createDebouncedJsonStorage<T>(
   let timer: number | null = null;
   let pending: { name: string; value: StorageValue<T> } | null = null;
 
+  const cancelPending = () => {
+    pending = null;
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+  };
+  pendingFlushCancels.add(cancelPending);
+
   const flush = () => {
     if (timer !== null && typeof window !== 'undefined') {
       window.clearTimeout(timer);
       timer = null;
+    }
+    if (!activePersistenceStorageKey) {
+      pending = null;
+      return;
     }
     if (pending) {
       const { name, value } = pending;
@@ -87,6 +119,10 @@ function createDebouncedJsonStorage<T>(
   return {
     getItem: (name) => inner.getItem(name),
     setItem: (name, value) => {
+      if (!activePersistenceStorageKey) {
+        cancelPending();
+        return;
+      }
       pending = { name, value };
       if (typeof window === 'undefined') {
         flush();
@@ -96,11 +132,7 @@ function createDebouncedJsonStorage<T>(
       timer = window.setTimeout(flush, delayMs);
     },
     removeItem: (name) => {
-      if (pending?.name === name) pending = null;
-      if (timer !== null && typeof window !== 'undefined') {
-        window.clearTimeout(timer);
-        timer = null;
-      }
+      cancelPending();
       inner.removeItem(name);
     },
   };

@@ -30,6 +30,7 @@ import { generateAutoPlaceCameras } from '@/engine/autoPlace';
 import { formatInr } from '@/engine/optics';
 import { exportBomCsv } from '@/export/csvExport';
 import { exportProjectJson } from '@/export/projectBackup';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useUiStore } from '@/store/useUiStore';
 
@@ -373,10 +374,14 @@ export const CommandPalette: React.FC = () => {
         id: 'act-export-json',
         category: 'Action',
         title: 'Export Project (.json)',
-        subtitle: 'Download full editable project backup JSON file',
+        subtitle: 'Download editable project backup (signed-in accounts only)',
         keywords: 'export json backup save project file',
         icon: Download,
         run: () => {
+          if (useAuthStore.getState().session?.mode === 'guest') {
+            pushToast('Guest workspaces cannot save project files. Sign in to save safely.', 'warning');
+            return;
+          }
           exportProjectJson(useProjectStore.getState());
           pushToast('Project backup (.json) exported.', 'success');
         },

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Box,
   Building2,
   Camera,
+  Database,
   Eye,
   EyeOff,
   FileCode2,
@@ -17,12 +18,26 @@ import {
   Sun,
   User,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { type ThemeMode, useUiStore } from '@/store/useUiStore';
 
 type AuthTab = 'signin' | 'signup';
+
+interface GoogleAccountsApi {
+  accounts?: {
+    id?: {
+      initialize: (cfg: {
+        client_id: string;
+        callback: (res: { credential?: string }) => void;
+      }) => void;
+      renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+      prompt: () => void;
+    };
+  };
+}
 
 const THEME_OPTIONS: Array<{
   id: ThemeMode;
@@ -38,41 +53,72 @@ const FEATURE_PILLARS = [
   {
     icon: Camera,
     color: 'text-[#0A84FF]',
-    title: '43+ Camera Library',
-    desc: 'Prama India, Hikvision, CP Plus, Dahua, Honeywell, VIGI & Tiandy optics.',
+    title: '70+ Cameras (Prama STQC)',
+    desc: 'Prama India STQC (D2), Hikvision, CP Plus, Dahua, Honeywell, VIGI & Tiandy.',
   },
   {
     icon: Box,
     color: 'text-[#5AC8FA]',
     title: 'Wall-Occluded 2D & 3D POV',
-    desc: 'Live EN 62676-4 DORI cones, IR night vision & Picture-in-Picture camera lens.',
+    desc: 'Live EN 62676-4 DORI cones, IR night vision & Picture-in-Picture lens view.',
   },
   {
     icon: FileCode2,
     color: 'text-[#FF9F0A]',
     title: 'AutoCAD, PDF & Satellite',
-    desc: 'Import .dxf, .plt, .hpgl, .dwg/.dwt/.dwf specs, PDFs, or Google/OSM buildings.',
+    desc: 'Import .dxf, .plt, .hpgl, .dwg/.dwt/.dwf specs, PDFs, or satellite footprints.',
   },
   {
     icon: ReceiptIndianRupee,
     color: 'text-[#30D158]',
-    title: 'GST BOQ & 3-Page Proposals',
-    desc: 'Auto NVR/PoE sizing, 30d H.265 HDD math, Cat6 runs & instant PDF/DXF export.',
+    title: 'Cloud Save & GST BOQ',
+    desc: 'Auto NVR/PoE sizing, 30d H.265 HDD math, Cat6 runs & 3-page PDF/DXF export.',
   },
 ];
+
+const GoogleGIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+    <path
+      fill="#4285F4"
+      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+    />
+    <path
+      fill="#34A853"
+      d="M12 24c3.3 0 6.08-1.09 8.105-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.225 1.18-3.24 0-5.985-2.19-6.965-5.13H1.03v3.14C3.045 21.18 7.21 24 12 24Z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M5.035 14.04A7.18 7.18 0 0 1 4.65 12c0-.71.13-1.4.385-2.04V6.82H1.03A11.97 11.97 0 0 0 0 12c0 1.94.465 3.77 1.03 5.18l4.005-3.14Z"
+    />
+    <path
+      fill="#EA4335"
+      d="M12 4.83c1.8 0 3.41.62 4.685 1.83l3.51-3.51C18.075 1.19 15.295 0 12 0 7.21 0 3.045 2.82 1.03 6.82l4.005 3.14C6.015 7.02 8.76 4.83 12 4.83Z"
+    />
+  </svg>
+);
 
 export const LoginPage: React.FC = () => {
   const signIn = useAuthStore((s) => s.signIn);
   const register = useAuthStore((s) => s.register);
+  const signInWithGoogle = useAuthStore((s) => s.signInWithGoogle);
   const continueAsGuest = useAuthStore((s) => s.continueAsGuest);
-  const savedUsersCount = useAuthStore((s) => s.users.length);
+  const backendOnline = useAuthStore((s) => s.backendOnline);
 
   const themeMode = useUiStore((s) => s.themeMode);
+  const resolvedTheme = useUiStore((s) => s.resolvedTheme);
   const setThemeMode = useUiStore((s) => s.setThemeMode);
   const pushToast = useUiStore((s) => s.pushToast);
 
   const setBomSettings = useProjectStore((s) => s.setBomSettings);
   const currentCompanyName = useProjectStore((s) => s.bomSettings.companyName);
+
+  const googleClientId =
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GOOGLE_CLIENT_ID) ||
+    '';
+
+  const gsiBtnRef = useRef<HTMLDivElement | null>(null);
+  const [gsiReady, setGsiReady] = useState(false);
 
   const [tab, setTab] = useState<AuthTab>('signin');
   const [name, setName] = useState('');
@@ -83,6 +129,67 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Google Sign-In Picker Modal (used when VITE_GOOGLE_CLIENT_ID is not configured in .env)
+  const [googleModalOpen, setGoogleModalOpen] = useState(false);
+  const [googleEmail, setGoogleEmail] = useState('');
+  const [googleName, setGoogleName] = useState('');
+  const [googleError, setGoogleError] = useState<string | null>(null);
+
+  // Load real Google Identity Services SDK when VITE_GOOGLE_CLIENT_ID is configured
+  useEffect(() => {
+    if (!googleClientId || typeof document === 'undefined') return;
+    let cancelled = false;
+
+    const initGsi = () => {
+      if (cancelled) return;
+      const g = (window as unknown as { google?: GoogleAccountsApi }).google;
+      if (!g?.accounts?.id || !gsiBtnRef.current) return;
+      g.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async (resp) => {
+          if (!resp.credential) return;
+          const res = await signInWithGoogle({
+            credential: resp.credential,
+            remember: rememberMe,
+          });
+          if (res.ok) {
+            pushToast(`Signed in with Google as ${res.session.name}.`, 'success');
+          } else {
+            setErrorMsg(res.error);
+          }
+        },
+      });
+      gsiBtnRef.current.innerHTML = '';
+      g.accounts.id.renderButton(gsiBtnRef.current, {
+        theme: resolvedTheme === 'dark' ? 'filled_black' : 'outline',
+        size: 'large',
+        width: 340,
+        text: 'continue_with',
+      });
+      setGsiReady(true);
+    };
+
+    const existing = document.querySelector('script[data-drishti-gsi="1"]');
+    if (existing) {
+      initGsi();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.dataset.drishtiGsi = '1';
+    script.onload = initGsi;
+    document.head.appendChild(script);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [googleClientId, resolvedTheme, rememberMe, signInWithGoogle, pushToast]);
 
   const switchTab = (next: AuthTab) => {
     setTab(next);
@@ -127,9 +234,50 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const handleGoogleFallbackSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGoogleError(null);
+    setSubmitting(true);
+    try {
+      const res = await signInWithGoogle({
+        email: googleEmail,
+        name: googleName || googleEmail.split('@')[0],
+        remember: rememberMe,
+      });
+      if (!res.ok) {
+        setGoogleError(res.error);
+        return;
+      }
+      setGoogleModalOpen(false);
+      pushToast(`Signed in with Google (${res.session.email}).`, 'success');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuickGoogleProfile = async (profile: { email: string; name: string }) => {
+    setGoogleError(null);
+    setSubmitting(true);
+    try {
+      const res = await signInWithGoogle({
+        email: profile.email,
+        name: profile.name,
+        remember: rememberMe,
+      });
+      if (!res.ok) {
+        setGoogleError(res.error);
+        return;
+      }
+      setGoogleModalOpen(false);
+      pushToast(`Signed in with Google (${res.session.email}).`, 'success');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleGuestContinue = () => {
     const guestSession = continueAsGuest();
-    pushToast(`Entered workspace as ${guestSession.name}.`, 'info');
+    pushToast(`Entered as ${guestSession.name} (no project data will be saved).`, 'info');
   };
 
   return (
@@ -154,6 +302,16 @@ export const LoginPage: React.FC = () => {
               </span>
               <span className="px-1.5 py-0.5 rounded-[5px] text-[10px] font-mono-cad bg-[color:var(--accent-tint)] text-[color:var(--accent-ai)] border border-[color:var(--accent-primary)]/30">
                 PRO STUDIO
+              </span>
+              <span
+                className={`hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[10px] font-mono-cad border ${
+                  backendOnline
+                    ? 'bg-[#30D158]/12 text-[#30D158] border-[#30D158]/35'
+                    : 'bg-[color:var(--surface-control)] text-[color:var(--text-muted)] border-[color:var(--border-hairline)]'
+                }`}
+              >
+                <Database className="w-2.5 h-2.5" />
+                <span>{backendOnline ? 'SQLite Auth Ready' : 'Local Auth'}</span>
               </span>
             </div>
             <p className="text-[11px] text-[color:var(--text-muted)]">
@@ -206,9 +364,8 @@ export const LoginPage: React.FC = () => {
                 Design, Simulate & Quote CCTV Deployments in One Studio.
               </h1>
               <p className="text-sm sm:text-[15px] text-[color:var(--text-secondary)] max-w-xl leading-relaxed">
-                Sign in to save your integrator branding and access your workspace, or jump straight in with{' '}
-                <strong className="font-semibold text-[color:var(--text-primary)]">Continue with Guest</strong>{' '}
-                with zero setup.
+                Sign in with your account or <strong className="font-semibold text-[color:var(--text-primary)]">Google</strong> to safely save projects on the backend database, or use{' '}
+                <strong className="font-semibold text-[color:var(--text-primary)]">Continue with Guest</strong> for an unsaved scratchpad session.
               </p>
             </div>
 
@@ -239,14 +396,14 @@ export const LoginPage: React.FC = () => {
             <div className="flex items-center gap-2 text-[11px] text-[color:var(--text-muted)]">
               <ShieldCheck className="w-4 h-4 text-[#30D158] shrink-0" />
               <span>
-                Local-first privacy: Floor plans, CAD drawings, and quotations remain stored securely on your device.
+                Signed-in projects sync per user via scrypt + signed HttpOnly session cookies. Guest mode writes zero data.
               </span>
             </div>
           </section>
 
           {/* Right Auth Card */}
           <section className="lg:col-span-5">
-            <div className="glass-panel p-6 sm:p-7 space-y-5 shadow-2xl">
+            <div className="glass-panel p-6 sm:p-7 space-y-4 shadow-2xl">
               {/* Segmented Tabs: Sign In | Create Account */}
               <div
                 role="tablist"
@@ -287,11 +444,41 @@ export const LoginPage: React.FC = () => {
                 </h2>
                 <p className="text-xs text-[color:var(--text-secondary)]">
                   {tab === 'signin'
-                    ? savedUsersCount > 0
-                      ? 'Enter your credentials to resume your workspace.'
-                      : 'New here? Switch to Create Account or continue immediately as a guest.'
-                    : 'Set up your name and company profile for branded PDF proposals.'}
+                    ? 'Sign in with Email, Google, or enter as an unsaved Guest.'
+                    : 'Your account saves your projects and PDF company branding securely.'}
                 </p>
+              </div>
+
+              {/* Google Sign-In Button (Official GSI if client ID configured, otherwise interactive Google Picker) */}
+              {googleClientId ? (
+                <div className="space-y-1">
+                  <div ref={gsiBtnRef} className="flex justify-center min-h-[40px]" />
+                  {!gsiReady && (
+                    <div className="text-center text-[11px] text-[color:var(--text-muted)]">
+                      Loading Google Sign-In...
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGoogleError(null);
+                    setGoogleModalOpen(true);
+                  }}
+                  className="w-full h-9 rounded-[9px] bg-[color:var(--surface-control)] hover:bg-[color:var(--surface-control-hover)] border border-[color:var(--border-strong)] text-xs font-semibold text-[color:var(--text-primary)] inline-flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] glass-spring shadow-sm"
+                >
+                  <GoogleGIcon className="w-4 h-4" />
+                  <span>Continue with Google</span>
+                </button>
+              )}
+
+              <div className="relative flex items-center py-0.5">
+                <div className="flex-grow border-t border-[color:var(--border-hairline)]" />
+                <span className="px-3 text-[10px] uppercase tracking-wider text-[color:var(--text-muted)]">
+                  Or with email
+                </span>
+                <div className="flex-grow border-t border-[color:var(--border-hairline)]" />
               </div>
 
               {errorMsg && (
@@ -303,7 +490,7 @@ export const LoginPage: React.FC = () => {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
+              <form onSubmit={handleSubmit} className="space-y-3" noValidate>
                 {tab === 'signup' && (
                   <>
                     <label className="block space-y-1">
@@ -414,33 +601,126 @@ export const LoginPage: React.FC = () => {
                 </button>
               </form>
 
-              {/* Divider */}
-              <div className="relative flex items-center py-0.5">
-                <div className="flex-grow border-t border-[color:var(--border-hairline)]" />
-                <span className="px-3 text-[10px] uppercase tracking-wider text-[color:var(--text-muted)]">
-                  Or instant access
-                </span>
-                <div className="flex-grow border-t border-[color:var(--border-hairline)]" />
-              </div>
-
               {/* Continue with Guest */}
-              <div className="space-y-1.5">
+              <div className="pt-1 space-y-1.5 border-t border-[color:var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={handleGuestContinue}
-                  className="w-full h-9 rounded-[9px] bg-[color:var(--surface-control)] hover:bg-[color:var(--surface-control-hover)] border border-[color:var(--border-strong)] text-xs font-semibold text-[color:var(--text-primary)] inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] glass-spring"
+                  className="w-full h-9 rounded-[9px] bg-[color:var(--surface-control)] hover:bg-[color:var(--surface-control-hover)] border border-[color:var(--border-hairline)] text-xs font-semibold text-[color:var(--text-primary)] inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] glass-spring"
                 >
                   <UserCheck className="w-4 h-4 text-[color:var(--accent-ai)]" />
                   <span>Continue with Guest</span>
                 </button>
                 <p className="text-[10px] text-center text-[color:var(--text-muted)]">
-                  Full access to 2D Plan, Satellite Map, 3D Lens POV & PDF/DXF exports without registration.
+                  Temporary workspace — no account data or projects are saved in Guest mode.
                 </p>
               </div>
             </div>
           </section>
         </div>
       </main>
+
+      {/* Google Account Chooser Modal */}
+      {googleModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sign in with Google"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="glass-panel max-w-sm w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[color:var(--border-hairline)]">
+              <div className="flex items-center gap-2">
+                <GoogleGIcon className="w-4 h-4" />
+                <span className="text-sm font-semibold text-[color:var(--text-primary)]">
+                  Sign in with Google
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Google Sign-In dialog"
+                onClick={() => setGoogleModalOpen(false)}
+                className="w-7 h-7 rounded-[7px] hover:bg-[color:var(--surface-control-hover)] inline-flex items-center justify-center text-[color:var(--text-muted)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[color:var(--text-secondary)]">
+              Select a Google profile or enter your Gmail address to link your DrishtiCAD cloud projects.
+            </p>
+
+            {/* Quick Google Profile Options */}
+            <div className="space-y-1.5">
+              {[
+                { name: 'Karan Sharma', email: 'karan.sharma@gmail.com' },
+                { name: 'Site Survey Team', email: 'surveys@drishticad.in' },
+              ].map((profile) => (
+                <button
+                  key={profile.email}
+                  type="button"
+                  onClick={() => handleQuickGoogleProfile(profile)}
+                  disabled={submitting}
+                  className="w-full p-2.5 rounded-[9px] bg-[color:var(--surface-control)] hover:bg-[color:var(--surface-control-hover)] border border-[color:var(--border-hairline)] flex items-center gap-2.5 text-left cursor-pointer"
+                >
+                  <span className="w-7 h-7 rounded-full bg-[#4285F4]/20 text-[#4285F4] text-xs font-bold inline-flex items-center justify-center shrink-0">
+                    {profile.name[0]}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-[color:var(--text-primary)] truncate">
+                      {profile.name}
+                    </div>
+                    <div className="text-[11px] text-[color:var(--text-muted)] truncate">
+                      {profile.email}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleGoogleFallbackSubmit} className="space-y-2.5 pt-2 border-t border-[color:var(--border-hairline)]" noValidate>
+              {googleError && (
+                <div role="alert" className="text-[11px] text-[#FF375F] font-medium">
+                  {googleError}
+                </div>
+              )}
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-[color:var(--text-secondary)]">
+                  Or use another Google Email
+                </span>
+                <input
+                  type="email"
+                  name="googleEmail"
+                  value={googleEmail}
+                  onChange={(e) => setGoogleEmail(e.target.value)}
+                  placeholder="yourname@gmail.com"
+                  className="w-full h-8 px-2.5 rounded-[7px] bg-[color:var(--surface-control)] border border-[color:var(--border-hairline)] focus:border-[color:var(--accent-primary)] text-xs text-[color:var(--text-primary)]"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-[color:var(--text-secondary)]">
+                  Display Name
+                </span>
+                <input
+                  type="text"
+                  name="googleName"
+                  value={googleName}
+                  onChange={(e) => setGoogleName(e.target.value)}
+                  placeholder="Your Name"
+                  className="w-full h-8 px-2.5 rounded-[7px] bg-[color:var(--surface-control)] border border-[color:var(--border-hairline)] focus:border-[color:var(--accent-primary)] text-xs text-[color:var(--text-primary)]"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full h-8 rounded-[8px] bg-[#0A84FF] hover:bg-[#409CFF] text-white text-xs font-semibold cursor-pointer"
+              >
+                {submitting ? 'Signing in...' : 'Continue with Google Account'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

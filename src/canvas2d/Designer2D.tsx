@@ -266,6 +266,7 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
   const dragFlushRef = useRef<(() => void) | null>(null);
   const cursorRafRef = useRef<number | null>(null);
   const pendingCursorWorldRef = useRef<Point2D | null>(null);
+  const cursorCoordsRef = useRef<HTMLSpanElement | null>(null);
   const panRafRef = useRef<number | null>(null);
   const hasAutoFittedRef = useRef(false);
   const [spacePressed, setSpacePressed] = useState(false);
@@ -732,16 +733,33 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
     if (!stage) return;
     const pos = stage.getPointerPosition();
     if (!pos) return;
-    pendingCursorWorldRef.current = screenToWorld(
+    const wPt = screenToWorld(
       pos.x,
       pos.y,
       activeTool !== 'select' && activeTool !== 'pan'
     );
+    pendingCursorWorldRef.current = wPt;
+
+    const needsReactCursorState = Boolean(
+      draftWallStart ||
+        draftRoomStart ||
+        draftLineStart ||
+        draftCablePoints.length > 0 ||
+        (activeTool === 'select' && selection?.type === 'camera')
+    );
+
     if (cursorRafRef.current === null) {
       cursorRafRef.current = window.requestAnimationFrame(() => {
         cursorRafRef.current = null;
-        if (pendingCursorWorldRef.current) {
-          setCursorWorld(pendingCursorWorldRef.current);
+        const pt = pendingCursorWorldRef.current;
+        if (!pt) return;
+        if (cursorCoordsRef.current) {
+          cursorCoordsRef.current.textContent = `X ${(pt.x / scale.pixelsPerMeter).toFixed(
+            1
+          )}m Y ${(pt.y / scale.pixelsPerMeter).toFixed(1)}m`;
+        }
+        if (needsReactCursorState) {
+          setCursorWorld(pt);
         }
       });
     }
@@ -1226,6 +1244,7 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
         ref={stageRef}
         width={stageSize.width}
         height={stageSize.height}
+        pixelRatio={typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1}
         x={stagePos.x}
         y={stagePos.y}
         scaleX={zoom}
@@ -2323,12 +2342,8 @@ export const Designer2D: React.FC<Designer2DProps> = ({ activeWallMaterial }) =>
         style={{ left: `${safeInsets.left}px`, right: `${safeInsets.right}px` }}
       >
         <div className="pointer-events-auto glass-panel px-2 py-1 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono-cad text-[color:var(--text-secondary)] max-w-full">
-          <span className="whitespace-nowrap">
-            {cursorWorld
-              ? `X ${(cursorWorld.x / scale.pixelsPerMeter).toFixed(1)}m Y ${(
-                  cursorWorld.y / scale.pixelsPerMeter
-                ).toFixed(1)}m`
-              : 'X — Y —'}
+          <span ref={cursorCoordsRef} className="whitespace-nowrap">
+            X — Y —
           </span>
           {cursorPpmInfo && (
             <>

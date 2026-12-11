@@ -19,6 +19,10 @@ dist-ssr/
 # Logs & OS artifacts
 logs/
 *.log
+server/data/
+*.db
+*.db-wal
+*.db-shm
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*

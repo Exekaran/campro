@@ -18,7 +18,11 @@ import {
 } from './dxfLoader.ts';
 import { buildProjectBackupPayload, parseProjectBackupJson } from '../export/projectBackup.ts';
 import { useAuthStore } from '../store/useAuthStore.ts';
-import { useProjectStore } from '../store/useProjectStore.ts';
+import {
+  getProjectPersistenceOwnerKey,
+  setProjectPersistenceOwner,
+  useProjectStore,
+} from '../store/useProjectStore.ts';
 import type { FloorPlan, WallSegment } from '../types/project.ts';
 
 describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Store)', () => {
@@ -357,16 +361,22 @@ describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Stor
     assert.equal(detectBinaryAutoCadFormat('plan.dxf', new TextEncoder().encode('  0\nSECTION\n')), null);
   });
 
-  it('supports account registration, salted SHA-256 sign-in, guest session entry, and sign-out in useAuthStore', async () => {
+  it('supports account registration, Google login, strict guest zero-save gating, and sign-out in useAuthStore', async () => {
     const auth = useAuthStore.getState();
-    auth.signOut();
+    await auth.signOut();
     assert.equal(useAuthStore.getState().session, null);
 
-    // Guest session works with zero sign-up
+    // Guest session works with zero persistence & blocks cloud saving
     const guest = auth.continueAsGuest();
     assert.equal(guest.mode, 'guest');
     assert.equal(useAuthStore.getState().session?.mode, 'guest');
-    auth.signOut();
+    setProjectPersistenceOwner(null);
+    assert.equal(getProjectPersistenceOwnerKey(), null);
+    const guestSaveRes = await auth.saveCloudProject(
+      buildProjectBackupPayload(useProjectStore.getState())
+    );
+    assert.equal(guestSaveRes.ok, false);
+    await auth.signOut();
     assert.equal(useAuthStore.getState().session, null);
 
     // Register a fresh integrator account with salted password hash (never stored plaintext)
@@ -379,6 +389,8 @@ describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Stor
     assert.equal(reg.ok, true);
     assert.equal(useAuthStore.getState().session?.mode, 'account');
     assert.equal(useAuthStore.getState().session?.company, 'Bharat Vision Systems');
+    setProjectPersistenceOwner(useAuthStore.getState().session?.id ?? null);
+    assert.match(getProjectPersistenceOwnerKey() ?? '', /:user:usr-/);
     const saved = useAuthStore.getState().users.find((u) => u.email === 'karan@example.in');
     assert.ok(saved && saved.passwordHash !== 'SecurePass#2026');
 
@@ -391,11 +403,21 @@ describe('Full Feature Verification Suite (Catalog, AutoPlace, DXF, Backup, Stor
     assert.equal(dup.ok, false);
 
     // Wrong password rejected after sign-out, correct password succeeds
-    auth.signOut();
+    await auth.signOut();
     const wrong = await auth.signIn('karan@example.in', 'WrongPassword');
     assert.equal(wrong.ok, false);
     const valid = await auth.signIn('karan@example.in', 'SecurePass#2026');
     assert.equal(valid.ok, true);
     assert.equal(useAuthStore.getState().session?.name, 'Karan Integrator');
+
+    // Google login creates clean Google-provider session cleanly
+    await auth.signOut();
+    const gRes = await auth.signInWithGoogle({
+      email: 'team.cctv@gmail.com',
+      name: 'Team CCTV',
+    });
+    assert.equal(gRes.ok, true);
+    assert.equal(useAuthStore.getState().session?.mode, 'google');
+    assert.equal(useAuthStore.getState().session?.provider, 'google');
   });
 });

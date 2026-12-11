@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "server": "node --no-warnings=ExperimentalWarning server/index.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/engine/optics.test.ts src/engine/raycast.test.ts src/engine/bom.test.ts src/engine/features.test.ts"
+    "test": "node --no-warnings=ExperimentalWarning --experimental-strip-types --test src/engine/optics.test.ts src/engine/raycast.test.ts src/engine/bom.test.ts src/engine/features.test.ts server/server.test.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^9.122.0",

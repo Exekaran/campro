@@ -26,6 +26,7 @@ import {
 } from '@/engine/optics';
 import { exportBomCsv } from '@/export/csvExport';
 import { exportProjectJson, parseProjectBackupJson } from '@/export/projectBackup';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useProjectStore } from '@/store/useProjectStore';
 
 export const BomQuoteView: React.FC = () => {
@@ -234,12 +235,16 @@ export const BomQuoteView: React.FC = () => {
             </Tooltip>
             <Tooltip
               label="Export Project (.json)"
-              description="Save full editable backup with walls, cameras, prices & floor plan"
+              description="Save full editable backup (disabled in Guest mode)"
               placement="bottom"
             >
               <button
                 type="button"
                 onClick={() => {
+                  if (useAuthStore.getState().session?.mode === 'guest') {
+                    showNotice('Guest workspaces cannot save project files. Sign in to save safely.');
+                    return;
+                  }
                   exportProjectJson(useProjectStore.getState());
                   showNotice('Project backup (.json) downloaded.');
                 }}

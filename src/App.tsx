@@ -1,5 +1,4 @@
-import React, { Component, Suspense, lazy, useEffect } from 'react';
-import { Designer2D } from '@/canvas2d/Designer2D';
+import React, { Component, Suspense, lazy, useEffect, useRef } from 'react';
 import { CalibrationModal } from '@/components/CalibrationModal';
 import { LeftSidebar } from '@/components/LeftSidebar';
 import { LoginPage } from '@/components/LoginPage';
@@ -9,11 +8,18 @@ import { CommandPalette } from '@/components/ui/CommandPalette';
 import { PermissionsModal } from '@/components/ui/PermissionsModal';
 import { ShortcutsModal } from '@/components/ui/ShortcutsModal';
 import { ToastContainer } from '@/components/ui/ToastContainer';
+import { buildProjectBackupPayload } from '@/export/projectBackup';
 import { useCadShortcuts } from '@/hooks/useCadShortcuts';
 import { useAuthStore } from '@/store/useAuthStore';
-import { useProjectStore } from '@/store/useProjectStore';
+import {
+  setProjectPersistenceOwner,
+  useProjectStore,
+} from '@/store/useProjectStore';
 import { resolveSystemTheme, useUiStore } from '@/store/useUiStore';
 
+const Designer2D = lazy(() =>
+  import('@/canvas2d/Designer2D').then((m) => ({ default: m.Designer2D }))
+);
 const SatellitePlanner = lazy(() =>
   import('@/map/SatellitePlanner').then((m) => ({ default: m.SatellitePlanner }))
 );
@@ -108,7 +114,11 @@ function AuthenticatedWorkspace() {
       {/* Full-Bleed Primary Workspace Canvas / Map / 3D / BOM (z-0) */}
       <main className="absolute inset-0 z-0 overflow-hidden">
         <ViewportErrorBoundary label={activeMode.toUpperCase()}>
-          {activeMode === '2d' && <Designer2D activeWallMaterial={activeWallMaterial} />}
+          {activeMode === '2d' && (
+            <Suspense fallback={<ViewportLoader label="2D CAD Engine" />}>
+              <Designer2D activeWallMaterial={activeWallMaterial} />
+            </Suspense>
+          )}
           {activeMode === 'map' && (
             <Suspense fallback={<ViewportLoader label="Satellite Map" />}>
               <SatellitePlanner />
@@ -143,9 +153,105 @@ function AuthenticatedWorkspace() {
 
 export function App() {
   const session = useAuthStore((s) => s.session);
+  const bootstrapSession = useAuthStore((s) => s.bootstrapSession);
+  const refreshCloudProjects = useAuthStore((s) => s.refreshCloudProjects);
+  const loadCloudProject = useAuthStore((s) => s.loadCloudProject);
+  const saveCloudProject = useAuthStore((s) => s.saveCloudProject);
+
   const themeMode = useUiStore((s) => s.themeMode);
   const resolvedTheme = useUiStore((s) => s.resolvedTheme);
   const setResolvedTheme = useUiStore((s) => s.setResolvedTheme);
+
+  const cloudSyncTimerRef = useRef<number | null>(null);
+  const lastOwnerKeyRef = useRef<string>('__init__');
+
+  // Verify backend session cookie on startup
+  useEffect(() => {
+    void bootstrapSession();
+  }, [bootstrapSession]);
+
+  // Isolate saved project storage per signed-in user; strictly disable all writes in Guest mode
+  useEffect(() => {
+    const ownerId = session && session.mode !== 'guest' ? session.id : null;
+    const nextOwnerKey = session ? `${session.mode}:${session.id}` : 'logged-out';
+    if (lastOwnerKeyRef.current === nextOwnerKey) return;
+    lastOwnerKeyRef.current = nextOwnerKey;
+
+    if (cloudSyncTimerRef.current !== null) {
+      window.clearTimeout(cloudSyncTimerRef.current);
+      cloudSyncTimerRef.current = null;
+    }
+
+    setProjectPersistenceOwner(ownerId);
+    const projectStore = useProjectStore.getState();
+    projectStore.resetBlankProject();
+
+    if (!ownerId) {
+      return;
+    }
+
+    void (async () => {
+      await useProjectStore.persist.rehydrate();
+      const projects = await refreshCloudProjects();
+      const s = useProjectStore.getState();
+      const isLocalBlank =
+        s.cameras.length === 0 &&
+        s.walls.length === 0 &&
+        s.cableRoutes.length === 0 &&
+        !s.floorPlan.imageUrl;
+
+      if (isLocalBlank && projects.length > 0) {
+        const latest = await loadCloudProject(projects[0].id);
+        if (latest) {
+          useProjectStore.getState().importProjectBackup(latest);
+        }
+      }
+    })();
+  }, [session, refreshCloudProjects, loadCloudProject]);
+
+  // Debounced cloud backup for authenticated (non-guest) users only
+  useEffect(() => {
+    if (!session || session.mode === 'guest') return;
+
+    const unsubscribe = useProjectStore.subscribe((state, prev) => {
+      const changed =
+        state.cameras !== prev.cameras ||
+        state.walls !== prev.walls ||
+        state.cableRoutes !== prev.cableRoutes ||
+        state.nvrNodes !== prev.nvrNodes ||
+        state.floorPlan !== prev.floorPlan ||
+        state.projectName !== prev.projectName ||
+        state.clientName !== prev.clientName ||
+        state.bomSettings !== prev.bomSettings ||
+        state.scale !== prev.scale;
+
+      if (!changed) return;
+      const hasContent =
+        state.cameras.length > 0 ||
+        state.walls.length > 0 ||
+        state.cableRoutes.length > 0 ||
+        Boolean(state.floorPlan.imageUrl);
+      if (!hasContent) return;
+
+      if (cloudSyncTimerRef.current !== null) {
+        window.clearTimeout(cloudSyncTimerRef.current);
+      }
+      cloudSyncTimerRef.current = window.setTimeout(() => {
+        const currentSession = useAuthStore.getState().session;
+        if (!currentSession || currentSession.mode === 'guest') return;
+        const payload = buildProjectBackupPayload(useProjectStore.getState());
+        void saveCloudProject(payload);
+      }, 2200);
+    });
+
+    return () => {
+      unsubscribe();
+      if (cloudSyncTimerRef.current !== null) {
+        window.clearTimeout(cloudSyncTimerRef.current);
+        cloudSyncTimerRef.current = null;
+      }
+    };
+  }, [session, saveCloudProject]);
 
   // Apply Dark / Light / System theme onto <html> with crisp transition across Login & Workspace
   useEffect(() => {
